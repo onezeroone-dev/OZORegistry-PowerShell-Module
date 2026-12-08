@@ -48,6 +48,8 @@ This module is published to [PowerShell Gallery](https://learn.microsoft.com/en-
 Install-Module OZORegistry
 ```
 
+Upgrading from version 1.0.1 or earlier, which was signed with an older code-signing certificate, needs an extra step; see [upgrading from version 1.0.1 or earlier in the change log](CHANGELOG.md#upgrading-from-version-101-or-earlier).
+
 ## Usage
 ### Importing
 Import this module in your script or console to make the functions available for use:
