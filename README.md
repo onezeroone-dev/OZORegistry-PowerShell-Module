@@ -63,9 +63,19 @@ To remove the example key afterwards, run `Remove-Item -LiteralPath "HKCU:\Softw
 ## Before you write to the registry
 
 - **Writing requires Administrator privileges**, even for keys in `HKEY_CURRENT_USER`. In a session that isn't elevated, the write functions and methods write nothing and return False.
-- **`ProcessChanges()` makes the key match the object.** An [OZORegistryKey](Documentation/OZORegistryKey.md) object from `Get-OZORegistryKey` holds a list of the key's named values. When you call its `ProcessChanges()` method, every named value in the key that isn't in that list is removed, including any that another process added after the object read the key. It also puts back a value that another process changed or removed in the meantime, and still returns True. Write soon after you get the object; a fix is planned. `Write-OZORegistryKeyNameValue` changes only the name you give it.
-- **The `(default)` value is outside the module.** No function or method reads, changes or removes a key's `(default)` value. A value whose name is literally the text `(default)` is a known exception: the module reads it, but changing or removing it acts on the key's unnamed default value instead.
+- **`ProcessChanges()` makes the key match the object.** An [OZORegistryKey](Documentation/OZORegistryKey.md) object from `Get-OZORegistryKey` holds a list of the key's named values. Its `ProcessChanges()` method writes that list to the key: it adds new names, then updates changed values, then removes every named value that isn't in the list. If any add or update fails, it removes nothing. `Write-OZORegistryKeyNameValue` changes only the name you give it.
+- **Changes made by others in the meantime are lost.** `ProcessChanges()` compares the list with the key as it is when you call it, not as it was when the object read it. So it also removes a value that another process added after the read, and puts back a value that another process changed or removed, and still returns True. Call `ProcessChanges()` soon after you get the object. A fix is planned.
+- **The `(default)` value is outside the module.** No function or method reads, changes or removes a key's `(default)` value. One exception is a known issue: a value whose name is the literal text `(default)` is read like any other, but writing or removing a value with that name acts on the key's unnamed default value instead.
 - **The type comes from the value.** The `-Type` parameter of `Write-OZORegistryKeyNameValue` is accepted but ignored in this version; cast the value to the type you want, as [Types in the registry and PowerShell](#types-in-the-registry-and-powershell) shows.
+- **`-Display` shows values on the console.** The table of names that `Get-OZORegistryKey -Display` shows includes every value, and a transcript (`Start-Transcript`) records it. Don't use `-Display` for keys that hold secrets.
+
+### Where your changes go
+
+Because writing needs an elevated session, some paths don't lead where you might expect:
+
+- **`HKEY_CURRENT_USER` is the elevated account's hive.** In a session elevated as another account, `HKCU:\` is that account's hive, not the signed-in user's. In a script that runs as SYSTEM, it is `HKEY_USERS\S-1-5-18` (also shown as `HKEY_USERS\.DEFAULT`).
+- **`HKEY_CLASSES_ROOT` usually writes machine-wide.** `HKCR:\` is a merged view of `HKEY_LOCAL_MACHINE\Software\Classes` and `HKEY_CURRENT_USER\Software\Classes`, and new keys written in an elevated session usually go to `HKEY_LOCAL_MACHINE\Software\Classes`, which affects every user. To choose, write to one of those two paths directly.
+- **32-bit PowerShell sees the 32-bit registry.** On 64-bit Windows, 32-bit PowerShell is redirected from `HKEY_LOCAL_MACHINE\SOFTWARE` to `HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node`. Use 64-bit PowerShell to read and write the 64-bit keys.
 
 ## The registry
 
@@ -167,4 +177,4 @@ Special thanks to my employer, [Sonic Healthcare USA](https://sonichealthcareusa
 
 The maintainer wrote versions 1.0.0 and 1.0.1.
 
-Version 1.1.0 of this module, including its code changes, tests and documentation, was developed with Claude (Anthropic) through Claude Code, working as a consultant alongside the agents Pshelly (PowerShell code and tests) and Commela (comments and documentation). The consultant and the agents are Claude, run with different instructions. The maintainer directed and reviewed all of this work and remains responsible for it.
+Version 1.1.0 of this module, including its code changes, tests and documentation, was developed with Claude (Anthropic) through Claude Code, working as a consultant alongside the agents Pshelly (PowerShell code and tests), PaulBlart (security review) and Commela (comments and documentation). The consultant and the agents are Claude, run with different instructions. The maintainer directed and reviewed all of this work and remains responsible for it.

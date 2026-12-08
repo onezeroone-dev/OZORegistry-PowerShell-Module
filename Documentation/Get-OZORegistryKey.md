@@ -22,8 +22,11 @@ The `Get-OZORegistryKey` function returns an [OZORegistryKey](OZORegistryKey.md)
 Before you use `ProcessChanges()`, know these three things:
 
 - **It requires Administrator privileges**, even for keys in `HKEY_CURRENT_USER`. In a session that isn't elevated, it writes nothing and returns False.
-- **It makes the key match the object.** Every named value in the key that isn't in the object is removed: the names you removed with `RemoveKeyName()`, and also any name that another process added after the object read the key. Write soon after you get the object, and get a new object if the key may have changed.
-- **The `(default)` value is outside the module.** The object never reads, changes or removes a key's `(default)` value.
+- **It makes the key match the object.** It adds new names, then updates changed values, then removes every named value in the key that isn't in the object. If any add or update fails, it removes nothing. See [OZORegistryKey](OZORegistryKey.md#remarks) for the details.
+- **Changes made by others in the meantime are lost.** It compares the object with the key as it is when you call it, so it also removes a value that another process added after the object read the key, and puts back a value that another process changed or removed, and still returns True. Call `ProcessChanges()` soon after you get the object. A fix is planned.
+- **The `(default)` value is outside the module.** The object never reads, changes or removes a key's `(default)` value. A value whose name is the literal text `(default)` is a known exception; see Known issues.
+
+Writing needs an elevated session, so check [where your changes go](../README.md#where-your-changes-go): `HKCU:\` is the elevated account's hive, `HKCR:\` usually writes machine-wide, and 32-bit PowerShell writes to `WOW6432Node`.
 
 This function, and the object it returns, are the most flexible way to use this module. For a single value, [Read-OZORegistryKeyNameValue](Read-OZORegistryKeyNameValue.md) and [Write-OZORegistryKeyNameValue](Write-OZORegistryKeyNameValue.md) are simpler.
 
@@ -109,7 +112,7 @@ These commands, run in an elevated session after Example 3, change the value of 
 
 ### -Display
 
-Indicates that this function, and the object it returns, write messages and a table of the key's names to the console. The console output appears only in user-interactive sessions. The object's methods show the table again after each change while `Display` is True.
+Indicates that this function, and the object it returns, write messages and a table of the key's names and values to the console. The console output appears only in user-interactive sessions, and a transcript records it. The object's methods show the table again after each change while `Display` is True. Don't use `-Display` for keys that hold secrets.
 
 #### Parameter properties
 
@@ -182,6 +185,8 @@ This function returns an object that represents the registry key. See the [OZORe
 
 - When the key doesn't exist yet, the function logs an Error that the key couldn't be read, even though creating a new key is a normal use.
 - `ProcessChanges()` requires Administrator privileges even for keys in `HKEY_CURRENT_USER`, which Windows lets an ordinary user write.
+- `ProcessChanges()` removes values that another process added after the object read the key, puts back values that another process changed or removed, and still returns True. A fix is planned.
+- A value whose name is the literal text `(default)` is read like any other, but writing or removing a value with that name acts on the key's unnamed default value instead.
 
 ## Related Links
 

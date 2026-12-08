@@ -138,6 +138,7 @@ This function returns the value as the type that matches its registry type, or a
 ## Notes
 
 - Reading doesn't require Administrator privileges, unless the key's permissions require them.
+- In 32-bit PowerShell on 64-bit Windows, `HKEY_LOCAL_MACHINE\SOFTWARE` is redirected to `HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node`; see [where your changes go](../README.md#where-your-changes-go).
 - The `(default)` value of a key can't be read with this function.
 - Messages are written to the Windows event log through [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module/blob/main/README.md): to the One Zero One provider when it is available, and otherwise to the Microsoft-Windows-PowerShell provider with event ID 4100.
 

@@ -474,9 +474,9 @@ Class OZORegistryKey {
                         }
                     }
                 }
-                # Determine if every add and update succeeded and the names were read; remove last, and only then, so a failed add or update never follows a removal, and nothing is removed when Names may not list every value
+                # Determine if every add and update succeeded and the names were read; removals come last, and only then, so nothing is removed after a failure or when Names may not list every value
                 If ($Return -eq $true -And $this.namesRead -eq $true) {
-                    # Names were read; iterate over the named values in the registry to remove those not in Names
+                    # Adds and updates succeeded and names were read; iterate over the named values in the registry to remove those not in Names
                     ForEach ($Property in $valueNames) {
                         # Determine if Names does not contain the named value
                         If ($this.HasName($Property) -eq $false) {
@@ -643,11 +643,11 @@ Function Get-OZORegistryKey {
         .SYNOPSIS
         Gets an object that represents a registry key, for reading and changing its values.
         .DESCRIPTION
-        The Get-OZORegistryKey function returns an OZORegistryKey object that represents a registry key, whether or not the key exists yet. Use the object's methods to read the value and type of each name, to stage names to add, update or remove, and then to write the staged changes with ProcessChanges(). ProcessChanges() requires Administrator privileges, even for keys in HKEY_CURRENT_USER, and makes the key's named values match the object exactly: a named value that isn't in the object, including one another process added after the object read the key, is removed. The (default) value is never read, changed or removed.
+        The Get-OZORegistryKey function returns an OZORegistryKey object that represents a registry key, whether or not the key exists yet. Use the object's methods to read the value and type of each name, to stage names to add, update or remove, and then to write the staged changes with ProcessChanges(). ProcessChanges() requires Administrator privileges, even for keys in HKEY_CURRENT_USER, and makes the key's named values match the object: it adds new names, then updates changed values, then removes every named value that isn't in the object, but removes nothing if an add or update fails. It compares with the key as it is when called, so it also removes values another process added after the object read the key, and puts back values another process changed or removed. The (default) value is never read, changed or removed.
         .PARAMETER Key
         Specifies the registry key, in the short (HKLM:\...) or long (HKEY_LOCAL_MACHINE\...) format. The key can be an existing key or a new one.
         .PARAMETER Display
-        Indicates that this function, and the object it returns, write messages and a table of the key's names to the console. The console output appears only in user-interactive sessions.
+        Indicates that this function, and the object it returns, write messages and a table of the key's names and values to the console. The console output appears only in user-interactive sessions, and a transcript records it.
         .EXAMPLE
         $ozoRegistryKey = Get-OZORegistryKey -Key "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion"
         This command gets an object that represents the CurrentVersion key, without console output.
@@ -680,7 +680,7 @@ Function Get-OZORegistryKey {
     # Parameters
     [CmdLetBinding()] Param (
         [Parameter(Mandatory=$true,HelpMessage="Specifies the registry key, in the short (HKLM:\...) or long (HKEY_LOCAL_MACHINE\...) format. The key can be an existing key or a new one.")][String]$Key,
-        [Parameter(Mandatory=$false,HelpMessage="Indicates that this function, and the object it returns, write messages and a table of the key's names to the console. The console output appears only in user-interactive sessions.")][Switch]$Display
+        [Parameter(Mandatory=$false,HelpMessage="Indicates that this function, and the object it returns, write messages and a table of the key's names and values to the console. The console output appears only in user-interactive sessions, and a transcript records it.")][Switch]$Display
     )
     # Determine if Display is set
     If ($Display -eq $true ) {

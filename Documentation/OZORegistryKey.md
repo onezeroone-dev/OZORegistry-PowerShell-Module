@@ -38,16 +38,33 @@ For more examples, see [Get-OZORegistryKey](Get-OZORegistryKey.md#examples).
 ## Remarks
 
 - **The object holds a list of names.** The constructor reads every named value in the key into a list of [OZORegistryKeyName](OZORegistryKeyName.md) objects. `AddKeyName()`, `UpdateKeyName()` and `RemoveKeyName()` change only that list; nothing is written to the registry until you call `ProcessChanges()`.
-- **`ProcessChanges()` makes the key match the list.** It creates the key if it doesn't exist (its parent must exist), adds names that are new, updates values that changed, and removes every named value in the key that isn't in the list. That includes any name another process added after the object read the key, so write soon after you get the object. If some names couldn't be read (`namesRead` is False), it removes nothing.
-- **`ProcessChanges()` requires Administrator privileges**, even for keys in `HKEY_CURRENT_USER`. Without them, it writes nothing, logs an error and returns False.
-- After `ProcessChanges()` writes every change, the object reads the key again, so it matches the registry (a key it created now has `keyExists` True). If any change fails, it keeps the list, so you can correct the problem and call `ProcessChanges()` again.
 - **The `(default)` value is outside the module.** The object never reads, changes or removes it.
 - The type of each name comes from the .NET type of its value; see [OZORegistryKeyName](OZORegistryKeyName.md). `UpdateKeyName()` refuses a value whose .NET type differs from the current one.
 - Names are compared without regard to letter case, as Windows does. A change of letter case in a value is written.
-- Messages are written to the Windows event log through [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module/blob/main/README.md), and to the console when `Display` is True in a user-interactive session.
+- Messages are written to the Windows event log through [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module/blob/main/README.md), and to the console when `Display` is True in a user-interactive session. The table that `Display` shows includes every value, and a transcript records it, so don't turn it on for keys that hold secrets.
+
+### How ProcessChanges writes
+
+`ProcessChanges()` makes the key match the list:
+
+1. It checks that the session is elevated. **Administrator privileges are required**, even for keys in `HKEY_CURRENT_USER`; without them, it writes nothing, logs an error and returns False.
+2. If the key doesn't exist, it creates the key (the key's parent must already exist) and adds every name in the list.
+3. If the key exists, it reads the key's current named values, and then:
+   1. adds the names in the list that the key doesn't have;
+   2. updates the values in the list that differ from the key's;
+   3. removes every named value in the key that isn't in the list, but only if every add and update succeeded and `namesRead` is True.
+4. It returns True if every change was written. The object then reads the key again, so it matches the registry (a key it created now has `keyExists` True). If any change failed, it returns False and keeps the list, so you can correct the problem and call `ProcessChanges()` again.
+
+The writes aren't a transaction. If an add or update fails, the changes written before it stay in the registry, and the removals are skipped. Each failure is logged with its reason, but never with the value.
+
+Step 3 compares the list with the key **as it is when you call `ProcessChanges()`**, not as it was when the object read it. So a value that another process added in the meantime is removed, and a value that another process changed or removed is put back, and `ProcessChanges()` still returns True. Call it soon after you get the object. A fix is planned.
+
+Writing needs an elevated session, so check [where your changes go](../README.md#where-your-changes-go): `HKCU:\` is the elevated account's hive, `HKCR:\` usually writes machine-wide, and 32-bit PowerShell writes to `WOW6432Node`.
 
 ### Known issues
 
+- `ProcessChanges()` removes values that another process added after the object read the key, puts back values that another process changed or removed, and still returns True. A fix is planned.
+- A value whose name is the literal text `(default)` is read like any other, but writing or removing a value with that name through `ProcessChanges()` acts on the key's unnamed default value instead.
 - `SetDisplay($true)` turns on the table of names, but not the console messages, which only the `-Display` parameter of `Get-OZORegistryKey` turns on.
 - For a name the key doesn't contain, `ReturnKeyNameType()` returns `Unsupported`, where `ReturnKeyNameValue()` returns `Name not found in Key`.
 - A key with no named values, or only a `(default)` value, has `namesRead` False.

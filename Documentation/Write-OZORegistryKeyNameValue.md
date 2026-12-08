@@ -21,7 +21,7 @@ Write-OZORegistryKeyNameValue
 
 The `Write-OZORegistryKeyNameValue` function adds a name and its value to a registry key, or updates the value of a name that already exists. If the key doesn't exist, the function creates it; the key's parent must already exist. Other names in the key, and its `(default)` value, are left as they are.
 
-**This function requires Administrator privileges, even for keys in `HKEY_CURRENT_USER`.** In a session that isn't elevated, it writes nothing and returns False.
+**This function requires Administrator privileges, even for keys in `HKEY_CURRENT_USER`.** In a session that isn't elevated, it writes nothing and returns False. Because the session is elevated, check [where your changes go](../README.md#where-your-changes-go): `HKCU:\` is the elevated account's hive, `HKCR:\` usually writes machine-wide, and 32-bit PowerShell writes to `WOW6432Node`.
 
 The registry type comes from the .NET type of the value, so cast the value when you need a particular type:
 
@@ -204,6 +204,7 @@ This function returns True on success and False on failure.
 - An array that isn't cast to `[String[]]`, such as `@("one","two")`, is written as one String (`one two`), not as a MultString.
 - The function requires Administrator privileges even for keys in `HKEY_CURRENT_USER`, which Windows lets an ordinary user write.
 - When the key doesn't exist yet, the function logs an Error that the key couldn't be read before it creates the key.
+- Writing a value whose name is the literal text `(default)` writes the key's unnamed default value instead.
 
 ## Related Links
 
