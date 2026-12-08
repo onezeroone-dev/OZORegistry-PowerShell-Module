@@ -20,3 +20,60 @@ supersedes the old one, and note that in the old entry.
 - **Why:** the human, 2026-12-07. If any caller passes a `-Type` that
   doesn't match its value, honouring it by default would change what lands
   in their registry; decide with that evidence in hand.
+
+## D3: Fix the bugs whose fix only turns broken into correct (2026-12-08)
+
+- **Decision:** fix B1, B2, B3, B5, B6, B7, B8, B9, B10, B11, B12, B13,
+  B14 and B16 (list and evidence in KNOWLEDGE.md, "Bugs found in 1.0.1"),
+  and add a data-loss guard: `ProcessChanges()` removes nothing unless the
+  key's names were read. Each fix has a test that fails on 1.0.1 (B10 only
+  in Windows PowerShell 5.1); the suite was committed first, as a
+  characterisation run (commit `1120150`).
+- **Alternatives:** hold every behaviour change for the human.
+- **Why:** consultant-approved under the human's "use good judgement",
+  2026-12-08: each fix changes behaviour only from broken to correct
+  (crashes, wrong results, data loss) that no working caller could depend
+  on. Backwards compatibility kept: every 1.0.x name, parameter, class
+  member, status string and the `MultString` type name still work;
+  `Convert-OZORegistryString` became an alias.
+- **Held for the human (behaviour unchanged, characterised by tests):**
+  `-Type` ignored (D2), untyped arrays written as one REG_SZ string,
+  elevation required for HKCU, "Unsupported" from `ReturnKeyNameType` for a
+  missing name, Error-level log for a key that doesn't exist yet,
+  `SupportsShouldProcess` on `Write-OZORegistryKeyNameValue`.
+- **Revisit if:** a caller turns up that depends on any fixed behaviour.
+
+## D4: Release the fixes as 1.1.0 (2026-12-08)
+
+- **Decision:** version 1.1.0 (minor): backwards-compatible fixes plus the
+  newly exported `Convert-OZORegistryPath`, pipeline input, `MultiString`
+  in `-Type`'s ValidateSet, strict mode, `CompatiblePSEditions`, licence
+  notices (copyright 2025-2026 per the sweep) and the manifest re-encoded
+  as UTF-8 with BOM.
+- **Why:** global release rules (minor for backwards-compatible changes);
+  consultant-approved 2026-12-08.
+
+## D2 note: caller search and recommendation (2026-12-08, Pshelly)
+
+Not a decision; D2 stays open for the human.
+
+- **Search:** every `.ps1`, `.psm1`, `.psd1` and `.md` under
+  `~/Git/Orchestrator` (43 folders) outside this repo: **no code calls any
+  OZORegistry function**; the name appears only in agent and global-project
+  documents. Gallery users can't be searched.
+- **Characterised (tests "Type inference (held ...)"):** `-Type` never
+  changes what's written; the kind comes from the value's .NET type, and a
+  string containing `%` becomes ExpandString.
+- **Recommendation:** honour `-Type` **only when the caller passes it**
+  (`$PSBoundParameters.ContainsKey('Type')`), converting the value to that
+  kind and returning False (with an error logged) when it can't be
+  converted. With no `-Type`, keep today's inference, so callers who never
+  pass it see no change; callers who pass a matching `-Type` see no change
+  either. Only callers who pass a `-Type` that contradicts their value
+  would change, and they get what the help has always promised. An opt-in
+  switch would protect that last group, at the cost of leaving the
+  documented parameter broken by default. Since no in-repo caller exists,
+  I'd take the bound-parameter route in a minor release (1.2.0), with a
+  CHANGELOG line, and fix the untyped-array case (`@('a','b')` written as
+  REG_SZ "a b") the same way: as MultString only when `-Type MultString`
+  is passed.

@@ -5,7 +5,10 @@ This module provides functions and classes for interacting with the Microsoft Wi
 - [Installation](#installation)
 - [Usage](#usage)
 - [Logging](#logging)
+- [Running the tests](#running-the-tests)
 - [License](#license)
+- [Trademarks](#trademarks)
+- [Security](#security)
 - [Acknowledgements](#acknowledgements)
 
 ## The Registry
@@ -74,8 +77,32 @@ Import-Module OZORegistry
 ## Logging
 Messages as written to the Windows Event Viewer [_One Zero One_](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module/blob/main/README.md) provider when available. Otherwise, messages are written to the _Microsoft-Windows-PowerShell_ provider under event ID 4100.
 
+## Running the tests
+The unit tests are in the `Tests` folder and use [Pester](https://pester.dev) 5.5 or later. They write to the registry only under Pester's temporary `TestRegistry:` drive (a key under `HKEY_CURRENT_USER\Software\Pester` that Pester removes), and replace the administrator check and the event log with test doubles, so they never need Administrator rights. From the repository root, in a session that isn't elevated, run them in both PowerShell 7 and Windows PowerShell 5.1:
+
+```powershell
+pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1
+```
+
+The script exits with 0 only when every test passes, and refuses to run in an elevated session. To install Pester, run `Install-Module -Name Pester -Scope CurrentUser -Force -SkipPublisherCheck`; `-Force` is needed beside the Pester 3.4.0 that comes with Windows.
+
+To check the code with [PSScriptAnalyzer](https://learn.microsoft.com/powershell/utility-modules/psscriptanalyzer/overview), run:
+
+```powershell
+Invoke-ScriptAnalyzer -Path . -Recurse -Settings .\PSScriptAnalyzerSettings.psd1
+```
+
 ## License
-This module is licensed under the [GNU General Public License (GPL) version 2.0](LICENSE).
+Copyright (C) 2025-2026 Andy Lievertz.
+
+This module is free software, released under the [GNU General Public License, version 2 only (GPL-2.0-only)](LICENSE). It comes with no warranty, to the extent permitted by law; see sections 11 and 12 of the licence.
+
+## Trademarks
+Microsoft, Windows and PowerShell are trademarks of the Microsoft group of companies. This project isn't affiliated with, sponsored by or endorsed by Microsoft; these names are used only to identify the software that the module works with.
+
+## Security
+To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## Acknowledgements
 Special thanks to my employer, [Sonic Healthcare USA](https://sonichealthcareusa.com), who supports the growth of my PowerShell skillset and enables me to contribute portions of my work product to the PowerShell community.

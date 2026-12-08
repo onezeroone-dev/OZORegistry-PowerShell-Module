@@ -3,92 +3,156 @@
 Labels: **Verified** (observed or tested, with evidence) · **Inferred**
 (reasoned, not tested) · **Hypothesis** (to be tested)
 
+General PowerShell and Pester pitfalls live in
+`~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md`; read it before
+PowerShell or Pester work. This file keeps only what's specific to
+OZORegistry.
+
 ## Environment and commands
 
-- **Tests:** none exist (no `Tests/` folder, no test script). **Verified**
-  (2026-12-04). `.gitignore` lists `temp.ps1` and
-  `registrykeyvalueclass.ps1`, the human's local scratch files.
-- **Static checks:** `Invoke-ScriptAnalyzer -Path . -Recurse -Severity
-  Warning,Error` (no settings file). **Verified** (2026-12-04,
-  PSScriptAnalyzer 1.25.0): one warning, PSReviewUnusedParameter. The
-  analyser barely inspects class method bodies, where most of this module's
-  logic lives, so tests matter more than the clean result.
+- **Tests:** Pester 5.5+ suite in `Tests/` (160 tests, 2026-12-08). From the
+  repo root, in a session that is **not** elevated (the runner refuses an
+  elevated one), run both:
+
+  ```powershell
+  pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1
+  ```
+
+  Exit 0 only when the whole run passed; otherwise the failed test,
+  container and block count (at least 1). **Verified** 2026-12-08: 160
+  passed, exit 0, in pwsh 7.6.10 and Windows PowerShell 5.1 (Pester 6.2.0).
+  Contesta hasn't audited the suite yet.
+- **Static checks:** `Invoke-ScriptAnalyzer -Path . -Recurse -Settings
+  .\PSScriptAnalyzerSettings.psd1` (Error and Warning). **Verified**
+  2026-12-08, PSScriptAnalyzer 1.25.0: no findings. One Information finding
+  (PSUseOutputTypeCorrectly) remains. The analyser barely reads class method
+  bodies, where most of this module's logic lives.
 - **Dependencies:** `RequiredModules` = OZO 1.6.0 (for
   `Get-OZOUserInteractive`, `Test-OZOLocalAdministrator`) and OZOLogger
   1.0.2 (for `New-OZOLogger`). Importing the repo manifest loads the
-  installed copies (on the workstation: OZO 1.7.0, OZOLogger 1.1.0).
-  **Verified**.
-- **How the onboarding probes were run safely:** child `pwsh` and
-  `powershell.exe` sessions; `New-WinEvent` replaced inside OZOLogger's
-  module scope and `Test-OZOLocalAdministrator` replaced inside
-  OZORegistry's (`& (Get-Module X) { function script:Name { ... } }`); only
-  the key `HKCU:\Software\PshellyOnboardingProbe`, deleted at the end and
-  confirmed gone. **Verified** (2026-12-04).
+  installed copies (on the workstation 2026-12-08: OZO 1.8.0, OZOLogger
+  1.1.0). **Verified**.
+- `.gitignore` lists `temp.ps1` and `registrykeyvalueclass.ps1`, the human's
+  local scratch files.
+- **Manifest encoding:** UTF-8 with BOM since 1.1.0 (a test checks it). It
+  was plain ASCII before, not UTF-16 as the 2026-12-07 sweep assumed.
+  **Verified** 2026-12-08.
+
+## Test safety layers
+
+Unit tests must never touch the real registry outside Pester's
+`TestRegistry:` drive. **Verified** 2026-12-08 (Pshelly).
+
+- `Tests/Support/Import-OZORegistryUnderTest.ps1` imports the repo copy
+  once per session and refuses to run if another copy is loaded;
+  `New-OZOTestKey` makes a GUID-named key under `TestRegistry:` and returns
+  its `Long` (`HKEY_CURRENT_USER\...`), `Short` (`HKCU:\...`) and `Drive`
+  forms.
+- `Tests/Support/Register-OZORegistryTestDoubles.ps1` (dot-source in
+  `BeforeEach`) mocks, in OZORegistry's scope: `New-OZOLogger` (a fake
+  logger that records messages in `$script:OZOTestLogMessages`, so no
+  events are written), `Test-OZOLocalAdministrator`
+  (`$script:OZOTestIsAdministrator`, default True), `Get-OZOUserInteractive`
+  (`$script:OZOTestIsInteractive`, default False) and `Out-Host`; and wraps
+  `New-Item`, `New-ItemProperty`, `Set-ItemProperty`, `Remove-ItemProperty`,
+  `Set-Item` and `Remove-Item` in a guard that throws for any target outside
+  `Registry::<TestRegistry root>\`.
+- Canaries in `Module.Tests.ps1` ("Test safety layer"): the mocks reach the
+  class methods, and a write to an HKCU path outside TestRegistry is refused
+  (and cleaned up if the guard ever fails).
+- The runner refuses an elevated session, so even a broken guard can't
+  write to HKLM.
 
 ## Architecture and key facts
 
 - `Get-OZORegistryKey` returns an `OZORegistryKey`; its constructor
-  validates the path, reads the key and wraps each value in an
+  validates the path, reads the key and wraps each named value in an
   `OZORegistryKeyName` (type chosen by constructor overload from the .NET
-  type of the value). `AddKeyName`, `UpdateKeyName` and `RemoveKeyName`
+  type of the value; since 1.1.0 `String`/`ExpandString` come from the
+  registry's value kind). `AddKeyName`, `UpdateKeyName` and `RemoveKeyName`
   change the in-memory `Names` list; `ProcessChanges()` makes the registry
-  match it, **deleting any existing value not in `Names`**. **Verified** by
-  reading.
-- The read and write functions build a new `OZORegistryKey` per call.
-  `ProcessChanges()` refuses to write unless `Test-OZOLocalAdministrator`
-  is True, even for HKCU. **Verified** by reading.
+  match it, **deleting any existing named value not in `Names`** (since
+  1.1.0 only when `namesRead` is True). **Verified**.
+- The `(default)` value is outside the module's model since 1.1.0: never
+  read into `Names`, never written or removed. A key whose only value is
+  `(default)` still reports `namesRead` False, as in 1.0.x. **Verified**.
+- After a fully successful `ProcessChanges()`, the object re-reads the key
+  and its names (so `keyExists` is True for a key it created, and values
+  another process added are in `Names` and survive later rounds). After a
+  partial failure it keeps `Names`, so pending changes aren't lost.
+  **Verified** by tests.
+- `ProcessChanges()` refuses to write unless `Test-OZOLocalAdministrator`
+  is True, even for HKCU (held; open question). **Verified**.
 - Status is returned in-band as strings ("Key path is not valid", "Key not
   found", "Could not read key names", "Name not found in Key", "Unhandled
-  type"), indistinguishable from a value with the same text. **Verified**.
+  type", and "Unsupported" from `ReturnKeyNameType` for a missing name),
+  indistinguishable from a value with the same text. **Verified**.
+- Type names: the module reports and accepts `MultString`; since 1.1.0 it
+  maps it to `MultiString` when talking to Windows, and `-Type` also accepts
+  `MultiString`. **Verified**.
+- PowerShell class methods do **not** turn non-terminating errors into
+  terminating ones: a cmdlet inside a class method's `Try` needs
+  `-ErrorAction Stop`. **Verified** 2026-12-08 on 5.1 and 7.
 
-## Pitfalls and fixes
+## Bugs found in 1.0.1 and their status
 
-Observed on 2026-12-04 in both pwsh 7 and Windows PowerShell 5.1.26100,
-using the repo copy. None is fixed yet.
+Characterisation run of the suite on 1.0.1 (commit `1120150`): 58 failures
+in pwsh 7, 59 in 5.1. IDs match DECISIONS.md D3 and the test titles.
 
-- **`Convert-OZORegistryPath` isn't exported.** The manifest and
-  `Export-ModuleMember` list `Convert-OZORegistryString`, which doesn't
-  exist; the README, docs page and CHANGELOG describe
-  `Convert-OZORegistryPath`. Importing the manifest exports only the four
-  other functions. **Verified**.
-- **The type name `MultString` is rejected by Windows.**
-  `New-ItemProperty -PropertyType MultString` fails: "Could not convert
-  "MultString" to "Microsoft.Win32.RegistryValueKind"" (the enum value is
-  `MultiString`). The module uses `MultString` throughout (class, ValidateSet,
-  docs), so writing a multi-string value fails, and comparing a type to
-  `GetValueKind()` never matches. **Verified** (pwsh 7).
-- **`Get-OZORegistryKey` throws on any key with a default value plus named
-  values:** "Multiple ambiguous overloads found for "new" and the argument
-  count: "2"". `Key.Property` lists `(default)`, `GetValue('(default)')`
-  returns `$null`, and `[OZORegistryKeyName]::new(name, $null)` is
-  ambiguous. The read and write functions fail the same way on such keys.
-  **Verified**.
-- **`Write-OZORegistryKeyNameValue -Type` is ignored.** `-Value '5' -Type
-  Dword` created a `String` value. The type is inferred from the value's
-  .NET type, and a string containing `%` silently becomes `ExpandString`.
-  **Verified** (the `%` rule by reading).
-- **On a key whose only value is `(default)`,
-  `Write-OZORegistryKeyNameValue` writes the new value but returns False**
-  (it tries and fails to remove `(default)`, which isn't in `Names`). The
-  default value survived. **Verified**.
-- **Lowercase short paths fail.** `hkcu:\Software\...` passes validation
-  (case-insensitive `-Contains`) but `Convert-OZORegistryPath` uses the
-  case-sensitive `String.Replace`, so the key isn't found. **Verified**.
-- **`Set-ItemProperty` in `ProcessChanges()` has no `-ErrorAction Stop`,**
-  so its `Catch` never runs and update failures aren't reported.
-  **Inferred** by reading.
-- **Array values always look changed:** `$Name.Value -ne
-  $this.Key.GetValue(...)` on arrays (Binary, MultiString) filters instead
-  of comparing, so it's truthy. Harmless extra writes, but wrong.
-  **Inferred**.
-
-## Hypotheses to test
-
-- **Possible data loss:** `ProcessChanges()` deletes every existing value
-  missing from `Names`. If `Names` is ever incomplete while the key exists
-  (for example `ReadKeyNames()` clears it when counts don't match), a
-  single add or update would delete the key's other values.
-  **Hypothesis**: write a `TestRegistry:` test that forces the mismatch
-  before relying on this module for HKLM writes.
-- `Convert-OZORegistryPath` help claims pipeline input but the parameter
-  has no `ValueFromPipeline`. **Hypothesis** (near-certain from reading).
+- **B1 fixed:** `Convert-OZORegistryPath` wasn't exported (manifest named
+  the non-existent `Convert-OZORegistryString`; now an alias).
+- **B2 fixed:** `MultString` rejected by `New-ItemProperty`; MultString
+  updates always "type mismatch".
+- **B3 fixed:** a key with `(default)` plus named values threw "Multiple
+  ambiguous overloads" in the constructor and in every function.
+- **B5 fixed:** write to a key whose only value was `(default)` succeeded
+  but returned False (tried to remove `(default)`).
+- **B6 fixed:** `Set-ItemProperty` without `-ErrorAction Stop`: a failed
+  update returned True. (Was "Inferred"; now proven by a test that fails on
+  1.0.1.)
+- **B7 fixed:** lowercase short hive (`hkcu:\...`) passed validation but
+  wasn't converted, so the key "didn't exist".
+- **B8 fixed:** `Convert-OZORegistryPath` help promised pipeline input;
+  the parameter didn't take it.
+- **B9 fixed:** REG_SZ containing `%` reported as ExpandString (and
+  couldn't be updated: type mismatch); REG_EXPAND_SZ without `%` reported as
+  String.
+- **B10 fixed:** `ProcessChanges()` on an invalid path threw in 5.1
+  (`Test-Path -Path ''`); returned False in 7.
+- **B11 fixed:** a key created by `ProcessChanges()` still read as "Key not
+  found" afterwards.
+- **B12 fixed:** values compared with `-ne`: case-only changes were never
+  written (case-insensitive), and array/ExpandString values were rewritten
+  every time.
+- **B13 fixed (data loss):** `Remove-ItemProperty -Path ... -Name 'a*'`
+  removed every value matching the wildcard.
+- **B14 fixed:** key paths containing `[`/`]` couldn't be read or written
+  (`-Path` wildcards).
+- **B16 fixed:** `Write-OZORegistryKeyNameValue` returned nothing (not
+  False) on a type mismatch.
+- **Data-loss hypothesis (2026-12-04): mechanism confirmed, guarded.** With
+  `namesRead` False and a non-empty key, 1.0.1's `ProcessChanges()` deleted
+  every named value (test "doesn't remove values when the names couldn't
+  all be read" fails on 1.0.1). No natural trigger was found in 1.0.1 (the
+  only count-mismatch case, `(default)`, threw first), but 1.1.0 removes
+  nothing unless the names were read.
+- **Held (behaviour unchanged, characterised by tests titled "held"):**
+  - `Write-OZORegistryKeyNameValue -Type` is ignored (D2). `-Value '5'
+    -Type Dword` writes REG_SZ "5"; `-Type String` with `5` writes DWORD; a
+    string containing `%` becomes ExpandString whatever `-Type` says.
+  - An untyped array (`-Value @('a','b')`) is written as REG_SZ "a b".
+  - `ProcessChanges()` requires elevation even for HKCU.
+  - `ReturnKeyNameType` / `Read-OZORegistryKeyNameType` return
+    "Unsupported" (not "Name not found in Key") for a missing name.
+  - An empty key, or one with only `(default)`, reports "Could not read key
+    names" rather than "Name not found in Key".
+  - The constructor logs an **Error** ("could not be read") for a key that
+    simply doesn't exist yet, the normal first step of creating one.
+  - `SetDisplay($true)` turns on the table display but not the logger's
+    console output.
+  - Log text typos ("namues").
+- **Hypothesis:** values of kinds the module doesn't model (REG_NONE,
+  REG_DWORD_BIG_ENDIAN, REG_LINK...) are read as `Binary` (byte array);
+  updating one fails with "type mismatch". Seen for REG_NONE on 2026-12-08
+  (reported as Binary); update path untested.

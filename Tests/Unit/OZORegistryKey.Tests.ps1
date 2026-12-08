@@ -271,7 +271,7 @@ Describe "OZORegistryKey" {
             $Object.ProcessChanges() | Should -BeFalse
             ($script:OZOTestLogMessages -join "`n") | Should -Match 'Failed to create registry key'
         }
-        It "returns False without throwing for a key whose path isn't valid (B10)" {
+        It "returns False without throwing for a key whose path isn't valid (B10: 1.0.1 threw in Windows PowerShell 5.1)" {
             $Object = Get-OZORegistryKey -Key "NoBackslash"
             $null = $Object.AddKeyName("A", "x")
             { $script:Result = $Object.ProcessChanges() } | Should -Not -Throw
@@ -329,7 +329,15 @@ Describe "OZORegistryKey" {
             Should -Invoke -ModuleName OZORegistry -CommandName Set-ItemProperty -Times 0 -Exactly -ParameterFilter { $PesterBoundParameters.Name -eq "V" }
         }
         It "returns False when an update fails with a non-terminating error (B6)" {
-            Mock -ModuleName OZORegistry -CommandName Set-ItemProperty -MockWith { Write-Error -Message "Injected failure" }
+            # Make the real cmdlet fail with its own non-terminating error (a missing key), so -ErrorAction behaves as it would in production
+            Mock -ModuleName OZORegistry -CommandName Set-ItemProperty -MockWith {
+                $Splat = @{}
+                ForEach ($Parameter in $PesterBoundParameters.Keys) { $Splat[$Parameter] = $PesterBoundParameters[$Parameter] }
+                ForEach ($PathParameter in @("Path", "LiteralPath")) {
+                    If ($Splat.ContainsKey($PathParameter) -eq $true) { $Splat[$PathParameter] = ([String](@($Splat[$PathParameter])[0]) + "\MissingSubkey") }
+                }
+                Microsoft.PowerShell.Management\Set-ItemProperty @Splat
+            }
             $Key = New-OZOTestKey
             Add-OZOTestValue -Path $Key.Drive -Name "V" -Value "a" -Kind String
             $Object = Get-OZORegistryKey -Key $Key.Long
@@ -379,7 +387,7 @@ Describe "OZORegistryKey" {
             $Object.ProcessChanges() | Should -BeTrue
             @(Get-OZOTestValueName -Path $Key.Drive | Sort-Object) | Should -Be @("a?", "abc")
         }
-        It "updates only the named value when the name contains wildcard characters (B13)" {
+        It "updates only the named value when the name contains wildcard characters (guard: 1.0.1 already did)" {
             $Key = New-OZOTestKey
             Add-OZOTestValue -Path $Key.Drive -Name "a*" -Value "star" -Kind String
             Add-OZOTestValue -Path $Key.Drive -Name "abc" -Value "keep" -Kind String
@@ -409,6 +417,18 @@ Describe "OZORegistryKey" {
             $Object.ProcessChanges() | Should -BeTrue
             Get-OZOTestRaw -Path $Key.Drive -Name "Theirs" | Should -BeExactly "keep"
             Get-OZOTestRaw -Path $Key.Drive -Name "Mine" | Should -BeExactly "x"
+            # A second round must not remove the other process's value either
+            $null = $Object.UpdateKeyName("Mine", "y")
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestRaw -Path $Key.Drive -Name "Theirs" | Should -BeExactly "keep"
+            Get-OZOTestRaw -Path $Key.Drive -Name "Mine" | Should -BeExactly "y"
+        }
+        It "creates a new key whose path contains wildcard characters (B14)" {
+            $Key = New-OZOTestKey
+            $Object = Get-OZORegistryKey -Key ($Key.Long + "\New[1]")
+            $null = $Object.AddKeyName("A", "x")
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestRaw -Path ($Key.Drive + "\New[1]") -Name "A" | Should -BeExactly "x"
         }
         It "doesn't remove values when the names couldn't all be read (data-loss guard)" {
             $Key = New-OZOTestKey

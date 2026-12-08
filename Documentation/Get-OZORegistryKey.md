@@ -106,4 +106,4 @@ If (($ozoRegistryKey.UpdateName("Version")) -eq $true) {
 Messages as written to the Windows Event Viewer [_One Zero One_](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module/blob/main/README.md) provider when available. Otherwise, messages are written to the _Microsoft-Windows-PowerShell_ provider under event ID 4100.
 
 ## Notes
-For more information, please see the [`OZORegistryKey`](OZORegistryKey.md) and [`OZORegistryKeyValue`](OZORegistryKeyValue.md) class definitions.
+For more information, please see the [`OZORegistryKey`](OZORegistryKey.md) and [`OZORegistryKeyName`](OZORegistryKeyName.md) class definitions.
