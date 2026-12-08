@@ -168,7 +168,7 @@ Class OZORegistryKey {
                     $keyName = [OZORegistryKeyName]::new($valueName,[Byte[]]$null)
                     $keyName.Type = "Unknown"
                 } Else {
-                    # Data; create a name object; the constructor overload sets the type from the value's .NET type
+                    # Data returned; create a name object, whose constructor overload sets the type from the value's .NET type
                     $keyName = [OZORegistryKeyName]::new($valueName,$rawValue)
                 }
                 # Determine if the value kind is one of the two string kinds, which have the same .NET type
@@ -757,7 +757,7 @@ Function Read-OZORegistryKeyNameType {
         .SYNOPSIS
         Gets the type of one name in a registry key.
         .DESCRIPTION
-        The Read-OZORegistryKeyNameType function returns the type of one name in a registry key: Binary, Dword, ExpandString, MultString, Qword or String. If the type can't be returned, the function returns a status string instead: "Key path is not valid", "Key not found", "Could not read key names" (also returned for a key with no named values) or "Unsupported" (returned when the key doesn't contain the name).
+        The Read-OZORegistryKeyNameType function returns the type of one name in a registry key: Binary, Dword, ExpandString, MultString, Qword or String, or Unknown for a kind that .NET can't read, such as REG_LINK. If the type can't be returned, the function returns a status string instead: "Key path is not valid", "Key not found", "Could not read key names" (also returned for a key with no named values) or "Unsupported" (returned when the key doesn't contain the name).
         .PARAMETER Key
         Specifies the registry key, in the short (HKLM:\...) or long (HKEY_LOCAL_MACHINE\...) format.
         .PARAMETER Name

@@ -17,7 +17,7 @@ Read-OZORegistryKeyNameType
 
 ## Description
 
-The `Read-OZORegistryKeyNameType` function returns the type of one name in a registry key: `Binary`, `Dword`, `ExpandString`, `MultString`, `Qword` or `String` (see [Types in the registry and PowerShell](../README.md#types-in-the-registry-and-powershell)). The module spells the multi-string type `MultString`.
+The `Read-OZORegistryKeyNameType` function returns the type of one name in a registry key: `Binary`, `Dword`, `ExpandString`, `MultString`, `Qword` or `String` (see [Types in the registry and PowerShell](../README.md#types-in-the-registry-and-powershell)). The module spells the multi-string type `MultString`. A value of a kind that .NET can't read, such as `REG_LINK` or `REG_RESOURCE_LIST`, has the type `Unknown`.
 
 If the type can't be returned, the function returns one of these status strings instead:
 

@@ -39,7 +39,7 @@ For more examples, see [Get-OZORegistryKey](Get-OZORegistryKey.md#examples).
 
 - **The object holds a list of names.** The constructor reads every named value in the key into a list of [OZORegistryKeyName](OZORegistryKeyName.md) objects. `AddKeyName()`, `UpdateKeyName()` and `RemoveKeyName()` change only that list; nothing is written to the registry until you call `ProcessChanges()`.
 - **The `(default)` value is outside the module.** The object never reads, changes or removes it.
-- The type of each name comes from the .NET type of its value; see [OZORegistryKeyName](OZORegistryKeyName.md). `UpdateKeyName()` refuses a value whose .NET type differs from the current one.
+- The type of each name comes from the .NET type of its value; see [OZORegistryKeyName](OZORegistryKeyName.md). A value of a kind that .NET can't read has the type `Unknown` and no value: `ProcessChanges()` never writes it, `UpdateKeyName()` refuses it, and it is removed only if you remove its name. `UpdateKeyName()` refuses a value whose .NET type differs from the current one.
 - Names are compared without regard to letter case, as Windows does. A change of letter case in a value is written.
 - Messages are written to the Windows event log through [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module/blob/main/README.md), and to the console when `Display` is True in a user-interactive session. The table that `Display` shows includes every value, and a transcript records it, so don't turn it on for keys that hold secrets.
 
@@ -57,7 +57,7 @@ For more examples, see [Get-OZORegistryKey](Get-OZORegistryKey.md#examples).
 
 The writes aren't a transaction. If an add or update fails, the changes written before it stay in the registry, and the removals are skipped. Each failure is logged with its reason, but never with the value.
 
-Steps 1 and 2 compare the list with the key **as it is when you call `ProcessChanges()`**, not as it was when the object read it. So a value that another process changed or removed in the meantime is put back (and a deleted key is re-created), and `ProcessChanges()` still returns True. A value that another process added in the meantime is kept, because step 3 removes only values the object read. Call it soon after you get the object. A fix is planned.
+Steps 2, 3.1 and 3.2 compare the list with the key **as it is when you call `ProcessChanges()`**, not as it was when the object read it. So if another process changed a value in the meantime, the old value is put back; if it removed a value, or the whole key, they are re-created; and `ProcessChanges()` still returns True. Values that another process added in the meantime are kept, because step 3.3 removes only values that the object read. Call `ProcessChanges()` soon after you get the object. A fix is planned.
 
 Writing needs an elevated session, so check [where your changes go](../README.md#where-your-changes-go): `HKCU:\` is the elevated account's hive, `HKCR:\` usually writes machine-wide, and 32-bit PowerShell writes to `WOW6432Node`.
 

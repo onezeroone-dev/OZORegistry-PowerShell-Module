@@ -63,8 +63,8 @@ To remove the example key afterwards, run `Remove-Item -LiteralPath "HKCU:\Softw
 ## Before you write to the registry
 
 - **Writing requires Administrator privileges**, even for keys in `HKEY_CURRENT_USER`. In a session that isn't elevated, the write functions and methods write nothing and return False.
-- **`ProcessChanges()` makes the key match the object.** An [OZORegistryKey](Documentation/OZORegistryKey.md) object from `Get-OZORegistryKey` holds a list of the key's named values. Its `ProcessChanges()` method writes that list to the key: it adds new names, then updates changed values, then removes every named value that isn't in the list. If any add or update fails, it removes nothing. `Write-OZORegistryKeyNameValue` changes only the name you give it.
-- **Changes made by others in the meantime are lost.** `ProcessChanges()` writes the list over the key as it is when you call it. A value that another process changed after the object read the key is put back, and a value (or the whole key) that another process removed is re-created, and `ProcessChanges()` still returns True. A value that another process added is kept: only values that were in the key when the object read it can be removed. Call `ProcessChanges()` soon after you get the object. A fix is planned.
+- **`ProcessChanges()` makes the key match the object.** An [OZORegistryKey](Documentation/OZORegistryKey.md) object from `Get-OZORegistryKey` holds a list of the key's named values. Its `ProcessChanges()` method writes that list to the key: it adds new names, then updates changed values, then removes the named values that you removed from the list. If any add or update fails, it removes nothing. `Write-OZORegistryKeyNameValue` changes only the name you give it.
+- **Changes made by others in the meantime are overwritten.** `ProcessChanges()` writes the list over the key as it is when you call it. If another process changed a value after the object read the key, the old value is put back; if it removed a value, or the whole key, they are re-created; and `ProcessChanges()` still returns True. Values that another process added are kept, because only values that were in the key when the object read it can be removed. Call `ProcessChanges()` soon after you get the object. A fix is planned.
 - **The `(default)` value is outside the module.** No function or method reads, changes or removes a key's `(default)` value. One exception is a known issue: a value whose name is the literal text `(default)` is read like any other, but writing or removing a value with that name acts on the key's unnamed default value instead.
 - **The type comes from the value.** The `-Type` parameter of `Write-OZORegistryKeyNameValue` is accepted but ignored in this version; cast the value to the type you want, as [Types in the registry and PowerShell](#types-in-the-registry-and-powershell) shows.
 - **`-Display` shows values on the console.** The table of names that `Get-OZORegistryKey -Display` shows includes every value, and a transcript (`Start-Transcript`) records it. Don't use `-Display` for keys that hold secrets.
@@ -101,6 +101,7 @@ Each name has a registry type. This table shows the name this module uses for ea
 | `Dword` | `REG_DWORD` | `Int32` | A 32-bit number, such as `5`. The registry stores it unsigned; PowerShell reads values above 2,147,483,647 as negative numbers. |
 | `ExpandString` | `REG_EXPAND_SZ` | `String` | A string that holds environment variables, such as `%SystemRoot%\inf`. The module reads it without expanding them, and writes any string that contains `%` as this type. |
 | `MultString` | `REG_MULTI_SZ` | `String[]` | An array of strings, such as `[String[]]@("one","two")`. The module spells this type `MultString`; Windows spells it `MultiString`, and `Write-OZORegistryKeyNameValue -Type` accepts both. |
+| `Unknown` | `REG_LINK`, `REG_RESOURCE_LIST`, `REG_FULL_RESOURCE_DESCRIPTOR` or `REG_RESOURCE_REQUIREMENTS_LIST` | None | A kind of value that .NET can't read. The module reports its type as `Unknown` and returns `Unhandled type` for its value. It never writes such a value, and removes it only when you remove its name with `RemoveKeyName()`. |
 | `Qword` | `REG_QWORD` | `Int64` | A 64-bit number, such as `[Int64]10`. The registry stores it unsigned; PowerShell reads values above 9,223,372,036,854,775,807 as negative numbers. |
 | `String` | `REG_SZ` | `String` | A string, such as `"OZO"`. |
 
@@ -135,6 +136,8 @@ Only `Convert-OZORegistryPath` accepts pipeline input.
 ## Logging
 
 The module writes its messages to the Windows event log through [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module/blob/main/README.md): to the One Zero One provider when it is available, and otherwise to the Microsoft-Windows-PowerShell provider with event ID 4100. Messages appear on the console only when you use the `-Display` parameter of `Get-OZORegistryKey` in a user-interactive session.
+
+Log messages name the registry key paths and value names the module works with; the module doesn't log the values itself. A path under `HKEY_USERS` contains a user's security identifier (SID), such as `HKEY_USERS\S-1-5-21-...`, which identifies a person in your directory and so is personal data under laws such as the GDPR. These messages can be read by anyone who can read the event log; see [What not to log](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module/blob/main/README.md#what-not-to-log) in the OZOLogger documentation for who that is, and check that your organisation's retention and privacy rules cover them.
 
 ## Running the tests
 
@@ -177,4 +180,4 @@ Special thanks to my employer, [Sonic Healthcare USA](https://sonichealthcareusa
 
 The maintainer wrote versions 1.0.0 and 1.0.1.
 
-Version 1.1.0 of this module, including its code changes, tests and documentation, was developed with Claude (Anthropic) through Claude Code, working as a consultant alongside the agents Pshelly (PowerShell code and tests), PaulBlart (security review) and Commela (comments and documentation). The consultant and the agents are Claude, run with different instructions. The maintainer directed and reviewed all of this work and remains responsible for it.
+Version 1.1.0 of this module, including its code changes, tests and documentation, was developed with Claude (Anthropic) through Claude Code, working as a consultant alongside the agents Pshelly (PowerShell code and tests), Contesta (test audit), PaulBlart (security review), Lawra (licensing and privacy review) and Commela (comments and documentation). The consultant and the agents are Claude, run with different instructions. The maintainer directed and reviewed all of this work and remains responsible for it.

@@ -22,8 +22,8 @@ The `Get-OZORegistryKey` function returns an [OZORegistryKey](OZORegistryKey.md)
 Before you use `ProcessChanges()`, know these three things:
 
 - **It requires Administrator privileges**, even for keys in `HKEY_CURRENT_USER`. In a session that isn't elevated, it writes nothing and returns False.
-- **It makes the key match the object.** It adds new names, then updates changed values, then removes every named value in the key that isn't in the object. If any add or update fails, it removes nothing. See [OZORegistryKey](OZORegistryKey.md#remarks) for the details.
-- **Changes made by others in the meantime are lost.** It writes the object over the key as it is when you call it, so a value that another process changed after the object read the key is put back, and a value (or the whole key) that another process removed is re-created, and it still returns True. A value that another process added is kept. Call `ProcessChanges()` soon after you get the object. A fix is planned.
+- **It makes the key match the object.** It adds new names, then updates changed values, then removes the named values that you removed with `RemoveKeyName()`. If any add or update fails, it removes nothing. See [OZORegistryKey](OZORegistryKey.md#remarks) for the details.
+- **Changes made by others in the meantime are overwritten.** It writes the object over the key as it is when you call it. If another process changed a value after the object read the key, the old value is put back; if it removed a value, or the whole key, they are re-created; and `ProcessChanges()` still returns True. Values that another process added are kept. Call `ProcessChanges()` soon after you get the object. A fix is planned.
 - **The `(default)` value is outside the module.** The object never reads, changes or removes a key's `(default)` value. A value whose name is the literal text `(default)` is a known exception; see Known issues.
 
 Writing needs an elevated session, so check [where your changes go](../README.md#where-your-changes-go): `HKCU:\` is the elevated account's hive, `HKCR:\` usually writes machine-wide, and 32-bit PowerShell writes to `WOW6432Node`.
@@ -57,7 +57,7 @@ SM_ConfigureProgramsName String       Set Program Access and Defaults
 SM_GamesName             String       Games
 ```
 
-This command gets an object that represents the `CurrentVersion` key. Because of `-Display`, it writes its messages and a table of the key's names to the console. The names and values differ from one computer to another. Without `-Display`, the function writes nothing to the console.
+This command gets an object that represents the `CurrentVersion` key. Because of `-Display`, it writes its messages and a table of the key's names and values to the console. The names and values differ from one computer to another. Without `-Display`, the function writes nothing to the console.
 
 ### Example 2: Read the value and type of a name
 
