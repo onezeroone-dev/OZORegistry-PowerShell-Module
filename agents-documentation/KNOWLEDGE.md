@@ -10,7 +10,7 @@ OZORegistry.
 
 ## Environment and commands
 
-- **Tests:** Pester 5.5+ suite in `Tests/` (195 tests, 2026-12-08). From the
+- **Tests:** Pester 5.5+ suite in `Tests/` (199 tests, 2026-12-08). From the
   repo root, in a session that is **not** elevated (the runner refuses an
   elevated one), run both:
 
@@ -20,7 +20,7 @@ OZORegistry.
   ```
 
   Exit 0 only when the whole run passed; otherwise the failed test,
-  container and block count (at least 1). **Verified** 2026-12-08: 195
+  container and block count (at least 1). **Verified** 2026-12-08: 199
   passed, exit 0, in pwsh 7.6.10 and Windows PowerShell 5.1 (Pester 6.2.0).
   Contesta hasn't audited the suite yet.
 - **Static checks:** `Invoke-ScriptAnalyzer -Path . -Recurse -Settings
@@ -151,7 +151,7 @@ in pwsh 7, 59 in 5.1. IDs match DECISIONS.md D3 and the test titles.
   - Kinds .NET can't read (REG_LINK 6, REG_RESOURCE_LIST 8, 9, 10:
     `GetValue` returns `$null`) are listed with type `Unknown` and no value
     (F2, fixed 2026-12-08; they made the constructor throw before). Never
-    written; `UpdateKeyName` refuses them; removed only if the caller
+    written or re-created; `UpdateKeyName` refuses them; removed only if the caller
     removes the name. REG_NONE (0) and REG_DWORD_BIG_ENDIAN (5) read as
     Binary, and an update fails with "Type mismatch" (characterised).
   - Windows PowerShell 5.1: `Get-Item -LiteralPath` returns nothing, with

@@ -439,6 +439,8 @@ Class OZORegistryKey {
                     $null = New-Item -Path $this.keyPath -ErrorAction Stop
                     # Success; iterate over Names
                     ForEach ($Name in $this.Names) {
+                        # Determine if the name has a type this module can't write (type Unknown, no value); never create it
+                        If ($Name.Type -eq "Unknown") { continue }
                         # Try to create the value
                         Try {
                             $null = New-ItemProperty -LiteralPath $this.keyPath -Name $Name.Name -Value $Name.Value -PropertyType ([OZORegistryKey]::ConvertToValueKind($Name.Type)) -ErrorAction Stop
@@ -459,8 +461,8 @@ Class OZORegistryKey {
                 $valueNames = $this.ReadValueNames()
                 # Iterate over Names to add the values that are new
                 ForEach ($Name in $this.Names) {
-                    # Determine if the registry does not contain the name
-                    If ($valueNames -NotContains $Name.Name) {
+                    # Determine if the registry does not contain the name and the name has a type this module can write (never re-create a type Unknown value)
+                    If ($valueNames -NotContains $Name.Name -And $Name.Type -ne "Unknown") {
                         # Registry does not contain the name; try to add it
                         Try {
                             $null = New-ItemProperty -LiteralPath $this.keyPath -Name $Name.Name -Value $Name.Value -PropertyType ([OZORegistryKey]::ConvertToValueKind($Name.Type)) -ErrorAction Stop

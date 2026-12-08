@@ -657,6 +657,57 @@ Describe "OZORegistryKey" {
         }
     }
 
+    Context "Unknown-kind values removed by another process (F3)" {
+        It "doesn't re-create an Unknown-kind value that another process removed after the read" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "a" -Kind String
+            Add-OZOTestRawValue -TestKey $Key -Name "Odd" -KindNumber 6 -Data ([Byte[]](1, 2, 3, 4))
+            $Object = Get-OZORegistryKey -Key $Key.Long
+            Microsoft.PowerShell.Management\Remove-ItemProperty -LiteralPath $Key.Drive -Name "Odd"
+            $null = $Object.AddKeyName("C", "c")
+            $Object.ProcessChanges() | Should -BeTrue
+            @(Get-OZOTestValueName -Path $Key.Drive | Sort-Object) | Should -Be @("A", "C")
+        }
+        It "re-creates a deleted key without its Unknown-kind value" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "a" -Kind String
+            Add-OZOTestRawValue -TestKey $Key -Name "Odd" -KindNumber 6 -Data ([Byte[]](1, 2, 3, 4))
+            $Object = Get-OZORegistryKey -Key $Key.Long
+            Microsoft.PowerShell.Management\Remove-Item -LiteralPath $Key.Drive -Recurse
+            $null = $Object.AddKeyName("C", "c")
+            $Object.ProcessChanges() | Should -BeTrue
+            @(Get-OZOTestValueName -Path $Key.Drive | Sort-Object) | Should -Be @("A", "C")
+        }
+    }
+
+    Context "Read-time snapshot of names (N03, N04)" {
+        It "keeps a value that another process re-added after an earlier ProcessChanges removed it (N03)" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "a" -Kind String
+            Add-OZOTestValue -Path $Key.Drive -Name "X" -Value "x" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long
+            $null = $Object.RemoveKeyName("X")
+            $Object.ProcessChanges() | Should -BeTrue
+            Add-OZOTestValue -Path $Key.Drive -Name "X" -Value "theirs" -Kind String
+            $null = $Object.UpdateKeyName("A", "b")
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestRaw -Path $Key.Drive -Name "X" | Should -BeExactly "theirs"
+            Get-OZOTestRaw -Path $Key.Drive -Name "A" | Should -BeExactly "b"
+        }
+        It "doesn't try to remove a value that another process already removed (N04)" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "a" -Kind String
+            Add-OZOTestValue -Path $Key.Drive -Name "X" -Value "x" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long
+            $null = $Object.RemoveKeyName("X")
+            Microsoft.PowerShell.Management\Remove-ItemProperty -LiteralPath $Key.Drive -Name "X"
+            $Object.ProcessChanges() | Should -BeTrue
+            @(Get-OZOTestValueName -Path $Key.Drive) | Should -Be @("A")
+            @($script:OZOTestLogMessages | Where-Object { $_ -like "*Failed to remove*" }) | Should -BeNullOrEmpty
+            Should -Invoke -ModuleName OZORegistry -CommandName Remove-ItemProperty -Times 0 -Exactly
+        }
+    }
+
     Context "More update and failure paths" {
         It "updates a <Kind> value to another of the same length" -ForEach @(
             @{ Kind = "MultiString"; Old = ([String[]]@("a", "b")); New = ([String[]]@("a", "c")) }

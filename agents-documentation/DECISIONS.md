@@ -114,3 +114,10 @@ Not a decision; D2 stays open for the human.
 - **M27 (found by the new test, 5.1 only):** `ReadKey()` treats a `$null`
   result from `Get-Item -LiteralPath` as a missing key.
 - Each has a test that fails on `5247644` (M27 in 5.1 only).
+- **F3 (consultant-approved, 2026-12-08, after Contesta's rerun at
+  `198ddc0`):** `ProcessChanges()` skips type `Unknown` names in both the
+  new-key and the add loops, so an Unknown-kind value that another process
+  removed (or whose key it deleted) is never re-created as an empty REG_SZ.
+  Two tests fail on `198ddc0`. Tests N03 and N04 kill Contesta's two
+  surviving mutants (`readNames.Clear()` removed; the
+  `-And $valueNames -Contains $Property` guard removed).
