@@ -63,8 +63,8 @@ To remove the example key afterwards, run `Remove-Item -LiteralPath "HKCU:\Softw
 ## Before you write to the registry
 
 - **Writing requires Administrator privileges**, even for keys in `HKEY_CURRENT_USER`. In a session that isn't elevated, the write functions and methods write nothing and return False.
-- **`ProcessChanges()` makes the key match the object.** An [OZORegistryKey](Documentation/OZORegistryKey.md) object from `Get-OZORegistryKey` holds a list of the key's named values. When you call its `ProcessChanges()` method, every named value in the key that isn't in that list is removed, including any that another process added after the object read the key. Write soon after you get the object. `Write-OZORegistryKeyNameValue` changes only the name you give it.
-- **The `(default)` value is outside the module.** No function or method reads, changes or removes a key's `(default)` value.
+- **`ProcessChanges()` makes the key match the object.** An [OZORegistryKey](Documentation/OZORegistryKey.md) object from `Get-OZORegistryKey` holds a list of the key's named values. When you call its `ProcessChanges()` method, every named value in the key that isn't in that list is removed, including any that another process added after the object read the key. It also puts back a value that another process changed or removed in the meantime, and still returns True. Write soon after you get the object; a fix is planned. `Write-OZORegistryKeyNameValue` changes only the name you give it.
+- **The `(default)` value is outside the module.** No function or method reads, changes or removes a key's `(default)` value. A value whose name is literally the text `(default)` is a known exception: the module reads it, but changing or removing it acts on the key's unnamed default value instead.
 - **The type comes from the value.** The `-Type` parameter of `Write-OZORegistryKeyNameValue` is accepted but ignored in this version; cast the value to the type you want, as [Types in the registry and PowerShell](#types-in-the-registry-and-powershell) shows.
 
 ## The registry

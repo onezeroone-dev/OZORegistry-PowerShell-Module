@@ -189,6 +189,25 @@ Describe "Test safety layer" {
         Should -Invoke -ModuleName OZORegistry -CommandName New-ItemProperty -Times 1 -Exactly
         $script:OZOTestLogMessages.Count | Should -BeGreaterThan 0
     }
+    It "refuses a target outside TestRegistry in any element of a path array, and a call with no target" {
+        $Inside = ("Registry::" + (Get-PSDrive -Name TestRegistry).Root + "\K")
+        { Assert-OZOTestRegistryTarget -BoundParameters @{ LiteralPath = @($Inside) } } | Should -Not -Throw
+        { Assert-OZOTestRegistryTarget -BoundParameters @{ LiteralPath = @($Inside, "Registry::HKEY_CURRENT_USER\Software\X") } } | Should -Throw "*refused*"
+        { Assert-OZOTestRegistryTarget -BoundParameters @{ Path = @($Inside); Destination = "Registry::HKEY_CURRENT_USER\Software\X" } } | Should -Throw "*refused*"
+        { Assert-OZOTestRegistryTarget -BoundParameters @{ Name = "A" } } | Should -Throw "*no target*"
+    }
+    It "guards <Command> in the module's scope" -ForEach @(
+        @{ Command = "Rename-ItemProperty"; Extra = @{ Name = "A"; NewName = "B" } }
+        @{ Command = "Copy-Item"; Extra = @{ Destination = "X" } }
+        @{ Command = "Copy-ItemProperty"; Extra = @{ Name = "A"; Destination = "X" } }
+        @{ Command = "Move-Item"; Extra = @{ Destination = "X" } }
+        @{ Command = "Move-ItemProperty"; Extra = @{ Name = "A"; Destination = "X" } }
+        @{ Command = "Clear-ItemProperty"; Extra = @{ Name = "A" } }
+    ) {
+        # Every mandatory parameter is supplied, so nothing can prompt
+        $Splat = @{ LiteralPath = "Registry::HKEY_CURRENT_USER\Software\OZORegistryTestSafetyNeverCreated"; ErrorAction = "Stop" } + $Extra
+        { & (Get-Module -Name OZORegistry) { Param ($C, $S) & $C @S } $Command $Splat } | Should -Throw "*Test safety*"
+    }
     It "refuses a write outside TestRegistry" {
         $Outside = ("HKCU:\Software\OZORegistryTestSafety" + [Guid]::NewGuid().ToString("N"))
         Try {

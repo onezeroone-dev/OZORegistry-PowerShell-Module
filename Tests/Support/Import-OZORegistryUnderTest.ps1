@@ -79,7 +79,9 @@ Function Invoke-OZOInModule {
 Function Assert-OZOTestRegistryTarget {
     <#
         .SYNOPSIS
-        Throws unless the Path or LiteralPath in the given bound parameters lies inside the TestRegistry: drive.
+        Throws unless every Path, LiteralPath and Destination in the given bound parameters lies inside the TestRegistry: drive.
+        .DESCRIPTION
+        Checks every element of each path parameter, not only the first, and requires at least one path, so a call with no target (or an array that hides a second target) is refused.
         .PARAMETER BoundParameters
         The mocked command's $PesterBoundParameters.
     #>
@@ -87,18 +89,23 @@ Function Assert-OZOTestRegistryTarget {
     Param (
         [Parameter(Mandatory = $true)][System.Collections.IDictionary]$BoundParameters
     )
-    # Get the target path the module passed
-    $Target = $null
-    If ($BoundParameters.Contains("LiteralPath") -eq $true) {
-        $Target = [String](@($BoundParameters["LiteralPath"])[0])
-    } ElseIf ($BoundParameters.Contains("Path") -eq $true) {
-        $Target = [String](@($BoundParameters["Path"])[0])
+    # Collect every target the module passed, from every path parameter
+    $Targets = [System.Collections.Generic.List[String]]::new()
+    ForEach ($Parameter in @("Path", "LiteralPath", "Destination")) {
+        If ($BoundParameters.Contains($Parameter) -eq $true) {
+            ForEach ($Element in @($BoundParameters[$Parameter])) { $Targets.Add([String]$Element) }
+        }
     }
     # Get the allowed prefix, the TestRegistry drive's root in the module's Registry:: form
     $Root = ("Registry::" + (Get-PSDrive -Name TestRegistry -ErrorAction Stop).Root + "\")
-    # Determine if the target is missing or outside TestRegistry
-    If ([String]::IsNullOrEmpty($Target) -eq $true -or $Target.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase) -eq $false) {
-        # Refuse the write
-        throw ("Test safety: refused a registry write outside TestRegistry: '" + $Target + "'")
+    # Determine if there is no target at all
+    If ($Targets.Count -eq 0) {
+        throw "Test safety: refused a registry write with no target path"
+    }
+    # Iterate over the targets; refuse any that is empty or outside TestRegistry
+    ForEach ($Target in $Targets) {
+        If ([String]::IsNullOrEmpty($Target) -eq $true -or $Target.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase) -eq $false) {
+            throw ("Test safety: refused a registry write outside TestRegistry: '" + $Target + "'")
+        }
     }
 }

@@ -10,7 +10,7 @@ OZORegistry.
 
 ## Environment and commands
 
-- **Tests:** Pester 5.5+ suite in `Tests/` (160 tests, 2026-12-08). From the
+- **Tests:** Pester 5.5+ suite in `Tests/` (180 tests, 2026-12-08). From the
   repo root, in a session that is **not** elevated (the runner refuses an
   elevated one), run both:
 
@@ -20,7 +20,7 @@ OZORegistry.
   ```
 
   Exit 0 only when the whole run passed; otherwise the failed test,
-  container and block count (at least 1). **Verified** 2026-12-08: 160
+  container and block count (at least 1). **Verified** 2026-12-08: 180
   passed, exit 0, in pwsh 7.6.10 and Windows PowerShell 5.1 (Pester 6.2.0).
   Contesta hasn't audited the suite yet.
 - **Static checks:** `Invoke-ScriptAnalyzer -Path . -Recurse -Settings
@@ -138,6 +138,12 @@ in pwsh 7, 59 in 5.1. IDs match DECISIONS.md D3 and the test titles.
   only count-mismatch case, `(default)`, threw first), but 1.1.0 removes
   nothing unless the names were read.
 - **Held (behaviour unchanged, characterised by tests titled "held"):**
+  - M1 (PaulBlart, MEDIUM): ProcessChanges() removes values added by
+    others after the read, reverts their changes, re-creates values they
+    removed, and returns True (the key handle is live). L1: a value
+    literally named `(default)` is read, but update/remove/add act on the
+    unnamed default. Design for both (and L3):
+    `plans/ozoregistry-powershell-module-pending-changes-plan-1.md`.
   - `Write-OZORegistryKeyNameValue -Type` is ignored (D2). `-Value '5'
     -Type Dword` writes REG_SZ "5"; `-Type String` with `5` writes DWORD; a
     string containing `%` becomes ExpandString whatever `-Type` says.

@@ -77,3 +77,22 @@ Not a decision; D2 stays open for the human.
   CHANGELOG line, and fix the untyped-array case (`@('a','b')` written as
   REG_SZ "a b") the same way: as MultString only when `-Type MultString`
   is passed.
+
+## D5: Changes after PaulBlart's 1.1.0 review (2026-12-08)
+
+- **Decision:** consultant-approved, still 1.1.0 (unreleased):
+  - L2: `ProcessChanges()` adds, then updates, then removes, and removes
+    nothing if any add or update failed.
+  - I4: every catch logs `$_.Exception.Message` (never a value).
+  - Test guard extended to Rename-, Copy-, Move- and Clear-ItemProperty,
+    Copy-Item and Move-Item, checking every element of Path, LiteralPath
+    and Destination; a sentinel test checks no value reaches the log.
+- Each L2 and I4 change has a test that fails on `665695c`.
+- **Not done:** `New-Item -Path` to `-LiteralPath` (requested for :405).
+  `New-Item` has no `-LiteralPath` in 5.1 or 7 (checked with Get-Command);
+  its `-Path` is already literal for keys with `[ ]` (test "creates a new
+  key whose path contains wildcard characters (B14)").
+- **Held for the human:** M1 (TOCTOU), L1 (value literally named
+  `(default)`), L3 (handle-based writes): one design in
+  [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md).
+  L4 (HKCU elevation): PaulBlart recommends dropping the check for HKCU.

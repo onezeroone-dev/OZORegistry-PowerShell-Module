@@ -7,7 +7,7 @@
     - New-OZOLogger returns a fake logger that records each message in its Messages list and also adds it to $script:OZOTestLogMessages, so no Windows event is written.
     - Test-OZOLocalAdministrator returns $script:OZOTestIsAdministrator (True unless a test sets it), so the tests run unelevated.
     - Get-OZOUserInteractive returns $script:OZOTestIsInteractive (False unless a test sets it), and Out-Host records what it receives in $script:OZOTestHostOutput instead of writing to the console.
-    - New-Item, New-ItemProperty, Set-ItemProperty, Remove-ItemProperty, Set-Item and Remove-Item check that their target lies inside Pester's TestRegistry: drive and throw otherwise, then call the real cmdlet. This is a safety layer: a regression that builds the wrong path fails the test instead of writing elsewhere in the registry.
+    - New-Item, New-ItemProperty, Set-ItemProperty, Remove-ItemProperty, Set-Item, Remove-Item, Rename-ItemProperty, Copy-Item, Copy-ItemProperty, Move-Item, Move-ItemProperty and Clear-ItemProperty check that every target (each element of Path, LiteralPath and Destination) lies inside Pester's TestRegistry: drive and throw otherwise, then call the real cmdlet. This is a safety layer: a regression that builds the wrong path fails the test instead of writing elsewhere in the registry.
 
     It needs Assert-OZOTestRegistryTarget, which Import-OZORegistryUnderTest.ps1 defines.
     .EXAMPLE
@@ -44,3 +44,9 @@ Mock -ModuleName OZORegistry -CommandName Set-ItemProperty -MockWith { Assert-OZ
 Mock -ModuleName OZORegistry -CommandName Remove-ItemProperty -MockWith { Assert-OZOTestRegistryTarget -BoundParameters $PesterBoundParameters; Microsoft.PowerShell.Management\Remove-ItemProperty @PesterBoundParameters }
 Mock -ModuleName OZORegistry -CommandName Set-Item -MockWith { Assert-OZOTestRegistryTarget -BoundParameters $PesterBoundParameters; Microsoft.PowerShell.Management\Set-Item @PesterBoundParameters }
 Mock -ModuleName OZORegistry -CommandName Remove-Item -MockWith { Assert-OZOTestRegistryTarget -BoundParameters $PesterBoundParameters; Microsoft.PowerShell.Management\Remove-Item @PesterBoundParameters }
+Mock -ModuleName OZORegistry -CommandName Rename-ItemProperty -MockWith { Assert-OZOTestRegistryTarget -BoundParameters $PesterBoundParameters; Microsoft.PowerShell.Management\Rename-ItemProperty @PesterBoundParameters }
+Mock -ModuleName OZORegistry -CommandName Copy-Item -MockWith { Assert-OZOTestRegistryTarget -BoundParameters $PesterBoundParameters; Microsoft.PowerShell.Management\Copy-Item @PesterBoundParameters }
+Mock -ModuleName OZORegistry -CommandName Copy-ItemProperty -MockWith { Assert-OZOTestRegistryTarget -BoundParameters $PesterBoundParameters; Microsoft.PowerShell.Management\Copy-ItemProperty @PesterBoundParameters }
+Mock -ModuleName OZORegistry -CommandName Move-Item -MockWith { Assert-OZOTestRegistryTarget -BoundParameters $PesterBoundParameters; Microsoft.PowerShell.Management\Move-Item @PesterBoundParameters }
+Mock -ModuleName OZORegistry -CommandName Move-ItemProperty -MockWith { Assert-OZOTestRegistryTarget -BoundParameters $PesterBoundParameters; Microsoft.PowerShell.Management\Move-ItemProperty @PesterBoundParameters }
+Mock -ModuleName OZORegistry -CommandName Clear-ItemProperty -MockWith { Assert-OZOTestRegistryTarget -BoundParameters $PesterBoundParameters; Microsoft.PowerShell.Management\Clear-ItemProperty @PesterBoundParameters }

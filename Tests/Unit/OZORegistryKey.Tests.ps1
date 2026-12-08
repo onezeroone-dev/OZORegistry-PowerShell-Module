@@ -443,6 +443,145 @@ Describe "OZORegistryKey" {
         }
     }
 
+    Context "ProcessChanges: order, failure safety and logging" {
+        It "keeps a removed value when an add fails (L2)" {
+            Mock -ModuleName OZORegistry -CommandName New-ItemProperty -MockWith { throw "Injected add failure" }
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "X" -Value "x" -Kind String
+            Add-OZOTestValue -Path $Key.Drive -Name "Z" -Value "z" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long
+            $null = $Object.RemoveKeyName("X")
+            $null = $Object.AddKeyName("Y", "y")
+            $Object.ProcessChanges() | Should -BeFalse
+            Get-OZOTestRaw -Path $Key.Drive -Name "X" | Should -BeExactly "x"
+            Should -Invoke -ModuleName OZORegistry -CommandName Remove-ItemProperty -Times 0 -Exactly
+        }
+        It "keeps a removed value when an update fails (L2)" {
+            Mock -ModuleName OZORegistry -CommandName Set-ItemProperty -MockWith { throw "Injected update failure" }
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "X" -Value "x" -Kind String
+            Add-OZOTestValue -Path $Key.Drive -Name "U" -Value "u" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long
+            $null = $Object.RemoveKeyName("X")
+            $null = $Object.UpdateKeyName("U", "changed")
+            $Object.ProcessChanges() | Should -BeFalse
+            Get-OZOTestRaw -Path $Key.Drive -Name "X" | Should -BeExactly "x"
+        }
+        It "writes adds, then updates, then removals (L2)" {
+            $script:Order = [System.Collections.Generic.List[String]]::new()
+            Mock -ModuleName OZORegistry -CommandName New-ItemProperty -MockWith { $script:Order.Add("add"); Assert-OZOTestRegistryTarget -BoundParameters $PesterBoundParameters; Microsoft.PowerShell.Management\New-ItemProperty @PesterBoundParameters }
+            Mock -ModuleName OZORegistry -CommandName Set-ItemProperty -MockWith { $script:Order.Add("update"); Assert-OZOTestRegistryTarget -BoundParameters $PesterBoundParameters; Microsoft.PowerShell.Management\Set-ItemProperty @PesterBoundParameters }
+            Mock -ModuleName OZORegistry -CommandName Remove-ItemProperty -MockWith { $script:Order.Add("remove"); Assert-OZOTestRegistryTarget -BoundParameters $PesterBoundParameters; Microsoft.PowerShell.Management\Remove-ItemProperty @PesterBoundParameters }
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "X" -Value "x" -Kind String
+            Add-OZOTestValue -Path $Key.Drive -Name "U" -Value "u" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long
+            $null = $Object.RemoveKeyName("X")
+            $null = $Object.UpdateKeyName("U", "changed")
+            $null = $Object.AddKeyName("Y", "y")
+            $Object.ProcessChanges() | Should -BeTrue
+            @($script:Order) | Should -Be @("add", "update", "remove")
+            @(Get-OZOTestValueName -Path $Key.Drive | Sort-Object) | Should -Be @("U", "Y")
+        }
+        It "logs the reason when <Case> fails (I4)" -ForEach @(
+            @{ Case = "creating a key"; Command = "New-Item"; Existing = $false; Change = { Param ($O) $null = $O.AddKeyName("A", "a") } }
+            @{ Case = "creating a value in a new key"; Command = "New-ItemProperty"; Existing = $false; Change = { Param ($O) $null = $O.AddKeyName("A", "a") } }
+            @{ Case = "adding a value"; Command = "New-ItemProperty"; Existing = $true; Change = { Param ($O) $null = $O.AddKeyName("A", "a") } }
+            @{ Case = "updating a value"; Command = "Set-ItemProperty"; Existing = $true; Change = { Param ($O) $null = $O.UpdateKeyName("Old", "changed") } }
+            @{ Case = "removing a value"; Command = "Remove-ItemProperty"; Existing = $true; Change = { Param ($O) $null = $O.RemoveKeyName("Old") } }
+        ) {
+            Mock -ModuleName OZORegistry -CommandName $Command -MockWith { throw "Injected reason 7f3c" }
+            $Key = New-OZOTestKey -DoNotCreate:($Existing -eq $false)
+            If ($Existing -eq $true) { Add-OZOTestValue -Path $Key.Drive -Name "Old" -Value "o" -Kind String }
+            $Object = Get-OZORegistryKey -Key $Key.Long
+            & $Change $Object
+            $Object.ProcessChanges() | Should -BeFalse
+            @($script:OZOTestLogMessages | Where-Object { $_ -like "Error: *Injected reason 7f3c*" }).Count | Should -Be 1
+        }
+        It "never writes a value to the log, on any path" {
+            $Sentinel = ("Sentinel" + [Guid]::NewGuid().ToString("N"))
+            # New key, value added
+            $New = New-OZOTestKey -DoNotCreate
+            Write-OZORegistryKeyNameValue -Key $New.Long -Name "S" -Value $Sentinel | Should -BeTrue
+            # Existing key, value updated, read back and removed
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "S" -Value "old" -Kind String
+            Write-OZORegistryKeyNameValue -Key $Key.Long -Name "S" -Value $Sentinel | Should -BeTrue
+            Read-OZORegistryKeyNameValue -Key $Key.Long -Name "S" | Should -BeExactly $Sentinel
+            $Object = Get-OZORegistryKey -Key $Key.Long -Display
+            $null = $Object.RemoveKeyName("S")
+            $Object.ProcessChanges() | Should -BeTrue
+            # Type mismatch
+            Add-OZOTestValue -Path $Key.Drive -Name "D" -Value 1 -Kind DWord
+            Write-OZORegistryKeyNameValue -Key $Key.Long -Name "D" -Value $Sentinel | Should -BeFalse
+            # Failed add, update and creation, each with the real cmdlet failing on a missing key
+            Mock -ModuleName OZORegistry -CommandName New-ItemProperty -MockWith {
+                $Splat = @{}
+                ForEach ($Parameter in $PesterBoundParameters.Keys) { $Splat[$Parameter] = $PesterBoundParameters[$Parameter] }
+                $Splat["LiteralPath"] = ([String]$Splat["LiteralPath"] + "\MissingSubkey\Deeper")
+                Microsoft.PowerShell.Management\New-ItemProperty @Splat
+            }
+            Mock -ModuleName OZORegistry -CommandName Set-ItemProperty -MockWith {
+                $Splat = @{}
+                ForEach ($Parameter in $PesterBoundParameters.Keys) { $Splat[$Parameter] = $PesterBoundParameters[$Parameter] }
+                $Splat["LiteralPath"] = ([String]$Splat["LiteralPath"] + "\MissingSubkey\Deeper")
+                Microsoft.PowerShell.Management\Set-ItemProperty @Splat
+            }
+            Add-OZOTestValue -Path $Key.Drive -Name "U" -Value "u" -Kind String
+            Write-OZORegistryKeyNameValue -Key $Key.Long -Name "A" -Value $Sentinel | Should -BeFalse
+            Write-OZORegistryKeyNameValue -Key $Key.Long -Name "U" -Value $Sentinel | Should -BeFalse
+            Write-OZORegistryKeyNameValue -Key (New-OZOTestKey -DoNotCreate).Long -Name "A" -Value $Sentinel | Should -BeFalse
+            # Not elevated
+            $script:OZOTestIsAdministrator = $false
+            Write-OZORegistryKeyNameValue -Key $Key.Long -Name "A" -Value $Sentinel | Should -BeFalse
+            # The log has messages, and none of them contains the value
+            $script:OZOTestLogMessages.Count | Should -BeGreaterThan 10
+            @($script:OZOTestLogMessages | Where-Object { $_.Contains($Sentinel) }) | Should -BeNullOrEmpty
+            @($script:OZOTestLogMessages | Where-Object { $_ -like "Error: *" }).Count | Should -BeGreaterThan 3
+        }
+    }
+
+    Context "Held for the human: concurrent changes and a value named (default)" {
+        It "removes a value that another process added after the read, and returns True (held: M1)" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "a" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long
+            Add-OZOTestValue -Path $Key.Drive -Name "Late" -Value "theirs" -Kind String
+            $null = $Object.AddKeyName("B", "b")
+            $Object.ProcessChanges() | Should -BeTrue
+            @(Get-OZOTestValueName -Path $Key.Drive | Sort-Object) | Should -Be @("A", "B")
+        }
+        It "reverts another process's change to a value it read (held: M1)" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "mine" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long
+            Microsoft.PowerShell.Management\Set-ItemProperty -LiteralPath $Key.Drive -Name "A" -Value "theirs"
+            $null = $Object.AddKeyName("B", "b")
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestRaw -Path $Key.Drive -Name "A" | Should -BeExactly "mine"
+        }
+        It "re-creates a value another process removed (held: M1)" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "a" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long
+            Microsoft.PowerShell.Management\Remove-ItemProperty -LiteralPath $Key.Drive -Name "A"
+            $null = $Object.AddKeyName("B", "b")
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestRaw -Path $Key.Drive -Name "A" | Should -BeExactly "a"
+        }
+        It "updates the unnamed default value, not a value literally named (default) (held: L1)" {
+            $Key = New-OZOTestKey
+            $SubKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($Key.Long.Substring("HKEY_CURRENT_USER\".Length), $true)
+            Try { $SubKey.SetValue("(default)", "literal") } Finally { $SubKey.Dispose() }
+            $Object = Get-OZORegistryKey -Key $Key.Long
+            $Object.ReturnKeyNameValue("(default)") | Should -BeExactly "literal"
+            $null = $Object.UpdateKeyName("(default)", "changed")
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestRaw -Path $Key.Drive -Name "(default)" | Should -BeExactly "literal"
+            Get-OZOTestRaw -Path $Key.Drive -Name "" | Should -BeExactly "changed"
+        }
+    }
+
     Context "Display" {
         It "shows the key on the host when the session is interactive and Display is on" {
             $script:OZOTestIsInteractive = $true

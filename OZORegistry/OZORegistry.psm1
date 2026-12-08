@@ -421,34 +421,31 @@ Class OZORegistryKey {
                             $null = New-ItemProperty -LiteralPath $this.keyPath -Name $Name.Name -Value $Name.Value -PropertyType ([OZORegistryKey]::ConvertToValueKind($Name.Type)) -ErrorAction Stop
                             # Success
                         } Catch {
-                            # Failure; log and set return
-                            $this.Logger.Write(("Error creating " + $Name.Name + " in " + $this.keyPath + "."),"Error")
+                            # Failure; log the reason (the exception message, never the value) and set return
+                            $this.Logger.Write(("Error creating " + $Name.Name + " in " + $this.keyPath + ". " + $_.Exception.Message),"Error")
                             $Return = $false
                         }
                     }
                 } Catch {
-                    # Failure; log and set return
-                    $this.Logger.Write(("Failed to create registry key " + $this.keyPath + "."),"Error")
+                    # Failure; log the reason (the exception message, never the value) and set return
+                    $this.Logger.Write(("Failed to create registry key " + $this.keyPath + ". " + $_.Exception.Message),"Error")
                     $Return = $false
                 }
             } Else {
                 # Key exists; get its named values (never the (default) value)
                 $valueNames = $this.ReadValueNames()
-                # Determine if the names were read; if they were not, Names may not list every value, so remove nothing
-                If ($this.namesRead -eq $true) {
-                    # Names were read; iterate over the named values in the registry to remove those not in Names
-                    ForEach ($Property in $valueNames) {
-                        # Determine if Names does not contain the named value
-                        If ($this.HasName($Property) -eq $false) {
-                            # Names does not contain the named value; try to remove it
-                            Try {
-                                Remove-ItemProperty -LiteralPath $this.keyPath -Name $Property -ErrorAction Stop
-                                # Success
-                            } Catch {
-                                # Failure; log and set return
-                                $this.Logger.Write(("Failed to remove " + $Property + " from " + $this.keyPath + "."),"Error")
-                                $Return = $false
-                            }
+                # Iterate over Names to add the values that are new
+                ForEach ($Name in $this.Names) {
+                    # Determine if the registry does not contain the name
+                    If ($valueNames -NotContains $Name.Name) {
+                        # Registry does not contain the name; try to add it
+                        Try {
+                            $null = New-ItemProperty -LiteralPath $this.keyPath -Name $Name.Name -Value $Name.Value -PropertyType ([OZORegistryKey]::ConvertToValueKind($Name.Type)) -ErrorAction Stop
+                            # Success
+                        } Catch {
+                            # Failure; log the reason (the exception message, never the value) and set return
+                            $this.Logger.Write(("Failed to add " + $Name.Name + " to " + $this.keyPath + ". " + $_.Exception.Message),"Error")
+                            $Return = $false
                         }
                     }
                 }
@@ -465,8 +462,8 @@ Class OZORegistryKey {
                                     Set-ItemProperty -LiteralPath $this.keyPath -Name $Name.Name -Value $Name.Value -ErrorAction Stop
                                     # Success
                                 } Catch {
-                                    # Failure; log and set return
-                                    $this.Logger.Write(("Unable to update " + $Name.Name + " in " + $this.keyPath + "."),"Error")
+                                    # Failure; log the reason (the exception message, never the value) and set return
+                                    $this.Logger.Write(("Unable to update " + $Name.Name + " in " + $this.keyPath + ". " + $_.Exception.Message),"Error")
                                     $Return = $false
                                 }
                             } Else {
@@ -477,18 +474,21 @@ Class OZORegistryKey {
                         }
                     }
                 }
-                # Iterate over Names to add the values that are new
-                ForEach ($Name in $this.Names) {
-                    # Determine if the registry does not contain the name
-                    If ($valueNames -NotContains $Name.Name) {
-                        # Registry does not contain the name; try to add it
-                        Try {
-                            $null = New-ItemProperty -LiteralPath $this.keyPath -Name $Name.Name -Value $Name.Value -PropertyType ([OZORegistryKey]::ConvertToValueKind($Name.Type)) -ErrorAction Stop
-                            # Success
-                        } Catch {
-                            # Failure; log and set return
-                            $this.Logger.Write(("Failed to add " + $Name.Name + " to " + $this.keyPath + "."),"Error")
-                            $Return = $false
+                # Determine if every add and update succeeded and the names were read; remove last, and only then, so a failed add or update never follows a removal, and nothing is removed when Names may not list every value
+                If ($Return -eq $true -And $this.namesRead -eq $true) {
+                    # Names were read; iterate over the named values in the registry to remove those not in Names
+                    ForEach ($Property in $valueNames) {
+                        # Determine if Names does not contain the named value
+                        If ($this.HasName($Property) -eq $false) {
+                            # Names does not contain the named value; try to remove it
+                            Try {
+                                Remove-ItemProperty -LiteralPath $this.keyPath -Name $Property -ErrorAction Stop
+                                # Success
+                            } Catch {
+                                # Failure; log the reason (the exception message, never the value) and set return
+                                $this.Logger.Write(("Failed to remove " + $Property + " from " + $this.keyPath + ". " + $_.Exception.Message),"Error")
+                                $Return = $false
+                            }
                         }
                     }
                 }
