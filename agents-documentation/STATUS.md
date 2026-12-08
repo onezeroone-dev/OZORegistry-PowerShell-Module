@@ -18,6 +18,15 @@ None.
 
 ## Next steps
 
+0. **Context (2026-12-07):** this repo is part of the PowerShell modules
+   pass in OZO Systems Automation (global STATUS). Apply the licence
+   notices from
+   `~/Git/Orchestrator/claude/global-projects/ozo-systems-automation/LICENCE-SWEEP-2026-12-07.md`
+   and convert the UTF-16 manifest to UTF-8 with BOM (OVERVIEW decision);
+   OZOLogger-PowerShell-Module is the finished model (tests, runner,
+   README, SECURITY.md, `.gitattributes`). Private vulnerability reporting
+   is on.
+
 1. Read the onboarding plan,
    [plans/ozoregistry-powershell-module-onboarding-plan-1.md](plans/ozoregistry-powershell-module-onboarding-plan-1.md),
    and confirm its scope and order with the human (tests before fixes is
@@ -37,6 +46,6 @@ None.
 - `ProcessChanges()` refuses to run unless the session is elevated, even for
   `HKCU:` keys. Is that intended? Relaxing it for HKCU would be an opt-in
   change.
-- `Write-OZORegistryKeyNameValue -Type` is ignored today (the type is
-  inferred from the value). Should the fix honour `-Type` by default (a
-  behaviour change) or only when a new switch is given?
+- `Write-OZORegistryKeyNameValue -Type` is ignored today. Decided
+  2026-12-07 (D2): choose default-or-opt-in after the characterisation
+  tests and a search of how the OZO scripts call it.
