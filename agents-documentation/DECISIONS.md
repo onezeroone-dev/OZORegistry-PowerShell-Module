@@ -96,3 +96,21 @@ Not a decision; D2 stays open for the human.
   `(default)`), L3 (handle-based writes): one design in
   [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md).
   L4 (HKCU elevation): PaulBlart recommends dropping the check for HKCU.
+
+## D6: Fixes from Contesta's audit at 5247644 (2026-12-08)
+
+- **F1 (regression, consultant-approved):** `ProcessChanges()` removes only
+  names that were in the key when it was read (`readNames` snapshot, and
+  only if still present), restoring 1.0.1's behaviour of keeping values
+  another process added after the read.
+- **F2 (consultant-approved):** values whose data .NET can't read
+  (`GetValue` returns `$null`: REG_LINK, REG_RESOURCE_LIST and kinds 9, 10)
+  are listed with type `Unknown` and no value, rather than read as Binary
+  (no bytes are available without P/Invoke, and a Binary label would invite
+  a write that changes the kind) or skipped (skipping makes the name count
+  mismatch, so the whole key would read as "Could not read key names").
+  They are never written; `UpdateKeyName` refuses them; they're removed
+  only when the caller removes the name.
+- **M27 (found by the new test, 5.1 only):** `ReadKey()` treats a `$null`
+  result from `Get-Item -LiteralPath` as a missing key.
+- Each has a test that fails on `5247644` (M27 in 5.1 only).

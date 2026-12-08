@@ -9,12 +9,15 @@ because one design fixes all three. Target: 1.2.0 (minor; see
 
 - **M1, time-of-check to time-of-use (PaulBlart: MEDIUM).**
   `ProcessChanges()` compares the in-memory `Names` list with the key *as it
-  is when ProcessChanges runs* (the `RegistryKey` handle is live). So it
-  removes values another process added after the read, puts back values
-  another process changed, re-creates values another process removed, and
-  returns True. Tests: "removes a value that another process added...",
-  "reverts another process's change...", "re-creates a value another
-  process removed...".
+  is when ProcessChanges runs* (the `RegistryKey` handle is live) for adds
+  and updates. So it puts back values another process changed (1.0.1 did
+  too), re-creates values another process removed (1.0.1 threw), re-creates
+  a key another process deleted, and returns True. Values another process
+  added are kept: since 2026-12-08 (Contesta F1) removals use the names
+  read at read time, as 1.0.1 did; `5247644` had removed them. Tests:
+  "keeps a value that another process added...", "reverts another
+  process's change...", "re-creates a value another process removed...",
+  "re-creates the whole key...".
 - **L1, a value literally named `(default)`.** `GetValueNames()` returns it
   as a real name, but the registry provider maps `-Name '(default)'` to the
   unnamed default value, so update, add and remove act on the wrong value.
@@ -42,7 +45,7 @@ because one design fixes all three. Target: 1.2.0 (minor; see
    unnamed default is never touched, because the module never passes `""`.
 3. **Values nobody asked about are never written or removed.** A value
    that's in the key but not in the pending list is left alone, whoever
-   added it and whenever (fixes M1).
+   added, changed or removed it and whenever (fixes the rest of M1).
 4. **Conflict check (optional, recommended):** before an update or remove,
    compare the live value with `ValueAtRead`; if another process changed
    it, skip that change, log a Warning, and return False. This makes "two

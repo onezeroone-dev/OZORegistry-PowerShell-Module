@@ -23,7 +23,7 @@ Before you use `ProcessChanges()`, know these three things:
 
 - **It requires Administrator privileges**, even for keys in `HKEY_CURRENT_USER`. In a session that isn't elevated, it writes nothing and returns False.
 - **It makes the key match the object.** It adds new names, then updates changed values, then removes every named value in the key that isn't in the object. If any add or update fails, it removes nothing. See [OZORegistryKey](OZORegistryKey.md#remarks) for the details.
-- **Changes made by others in the meantime are lost.** It compares the object with the key as it is when you call it, so it also removes a value that another process added after the object read the key, and puts back a value that another process changed or removed, and still returns True. Call `ProcessChanges()` soon after you get the object. A fix is planned.
+- **Changes made by others in the meantime are lost.** It writes the object over the key as it is when you call it, so a value that another process changed after the object read the key is put back, and a value (or the whole key) that another process removed is re-created, and it still returns True. A value that another process added is kept. Call `ProcessChanges()` soon after you get the object. A fix is planned.
 - **The `(default)` value is outside the module.** The object never reads, changes or removes a key's `(default)` value. A value whose name is the literal text `(default)` is a known exception; see Known issues.
 
 Writing needs an elevated session, so check [where your changes go](../README.md#where-your-changes-go): `HKCU:\` is the elevated account's hive, `HKCR:\` usually writes machine-wide, and 32-bit PowerShell writes to `WOW6432Node`.
@@ -185,7 +185,7 @@ This function returns an object that represents the registry key. See the [OZORe
 
 - When the key doesn't exist yet, the function logs an Error that the key couldn't be read, even though creating a new key is a normal use.
 - `ProcessChanges()` requires Administrator privileges even for keys in `HKEY_CURRENT_USER`, which Windows lets an ordinary user write.
-- `ProcessChanges()` removes values that another process added after the object read the key, puts back values that another process changed or removed, and still returns True. A fix is planned.
+- `ProcessChanges()` puts back values that another process changed or removed after the object read the key (re-creating the key if it was deleted), and still returns True. Values that another process added are kept. A fix is planned.
 - A value whose name is the literal text `(default)` is read like any other, but writing or removing a value with that name acts on the key's unnamed default value instead.
 
 ## Related Links

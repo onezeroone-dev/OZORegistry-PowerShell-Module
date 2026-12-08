@@ -52,18 +52,18 @@ For more examples, see [Get-OZORegistryKey](Get-OZORegistryKey.md#examples).
 3. If the key exists, it reads the key's current named values, and then:
    1. adds the names in the list that the key doesn't have;
    2. updates the values in the list that differ from the key's;
-   3. removes every named value in the key that isn't in the list, but only if every add and update succeeded and `namesRead` is True.
+   3. removes every named value that was in the key when the object read it and isn't in the list, but only if every add and update succeeded and `namesRead` is True.
 4. It returns True if every change was written. The object then reads the key again, so it matches the registry (a key it created now has `keyExists` True). If any change failed, it returns False and keeps the list, so you can correct the problem and call `ProcessChanges()` again.
 
 The writes aren't a transaction. If an add or update fails, the changes written before it stay in the registry, and the removals are skipped. Each failure is logged with its reason, but never with the value.
 
-Step 3 compares the list with the key **as it is when you call `ProcessChanges()`**, not as it was when the object read it. So a value that another process added in the meantime is removed, and a value that another process changed or removed is put back, and `ProcessChanges()` still returns True. Call it soon after you get the object. A fix is planned.
+Steps 1 and 2 compare the list with the key **as it is when you call `ProcessChanges()`**, not as it was when the object read it. So a value that another process changed or removed in the meantime is put back (and a deleted key is re-created), and `ProcessChanges()` still returns True. A value that another process added in the meantime is kept, because step 3 removes only values the object read. Call it soon after you get the object. A fix is planned.
 
 Writing needs an elevated session, so check [where your changes go](../README.md#where-your-changes-go): `HKCU:\` is the elevated account's hive, `HKCR:\` usually writes machine-wide, and 32-bit PowerShell writes to `WOW6432Node`.
 
 ### Known issues
 
-- `ProcessChanges()` removes values that another process added after the object read the key, puts back values that another process changed or removed, and still returns True. A fix is planned.
+- `ProcessChanges()` puts back values that another process changed or removed after the object read the key (re-creating the key if it was deleted), and still returns True. Values that another process added are kept. A fix is planned.
 - A value whose name is the literal text `(default)` is read like any other, but writing or removing a value with that name through `ProcessChanges()` acts on the key's unnamed default value instead.
 - `SetDisplay($true)` turns on the table of names, but not the console messages, which only the `-Display` parameter of `Get-OZORegistryKey` turns on.
 - For a name the key doesn't contain, `ReturnKeyNameType()` returns `Unsupported`, where `ReturnKeyNameValue()` returns `Name not found in Key`.

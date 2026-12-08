@@ -10,7 +10,7 @@ OZORegistry.
 
 ## Environment and commands
 
-- **Tests:** Pester 5.5+ suite in `Tests/` (180 tests, 2026-12-08). From the
+- **Tests:** Pester 5.5+ suite in `Tests/` (195 tests, 2026-12-08). From the
   repo root, in a session that is **not** elevated (the runner refuses an
   elevated one), run both:
 
@@ -20,7 +20,7 @@ OZORegistry.
   ```
 
   Exit 0 only when the whole run passed; otherwise the failed test,
-  container and block count (at least 1). **Verified** 2026-12-08: 180
+  container and block count (at least 1). **Verified** 2026-12-08: 195
   passed, exit 0, in pwsh 7.6.10 and Windows PowerShell 5.1 (Pester 6.2.0).
   Contesta hasn't audited the suite yet.
 - **Static checks:** `Invoke-ScriptAnalyzer -Path . -Recurse -Settings
@@ -138,12 +138,26 @@ in pwsh 7, 59 in 5.1. IDs match DECISIONS.md D3 and the test titles.
   only count-mismatch case, `(default)`, threw first), but 1.1.0 removes
   nothing unless the names were read.
 - **Held (behaviour unchanged, characterised by tests titled "held"):**
-  - M1 (PaulBlart, MEDIUM): ProcessChanges() removes values added by
-    others after the read, reverts their changes, re-creates values they
-    removed, and returns True (the key handle is live). L1: a value
+  - M1 (PaulBlart, MEDIUM; Contesta F1): 1.1.0 at `5247644` removed values
+    another process added after the read (it iterated the live handle; 1.0.1
+    iterated the read-time `Key.Property` and kept them). **Fixed
+    2026-12-08:** removals use the read-time snapshot `readNames`. Still
+    held: a value another process changed is put back (1.0.1 too), a value
+    it removed is re-created (1.0.1 threw), a deleted key is re-created
+    with every name read (1.0.1 too), and True is returned. L1: a value
     literally named `(default)` is read, but update/remove/add act on the
     unnamed default. Design for both (and L3):
     `plans/ozoregistry-powershell-module-pending-changes-plan-1.md`.
+  - Kinds .NET can't read (REG_LINK 6, REG_RESOURCE_LIST 8, 9, 10:
+    `GetValue` returns `$null`) are listed with type `Unknown` and no value
+    (F2, fixed 2026-12-08; they made the constructor throw before). Never
+    written; `UpdateKeyName` refuses them; removed only if the caller
+    removes the name. REG_NONE (0) and REG_DWORD_BIG_ENDIAN (5) read as
+    Binary, and an update fails with "Type mismatch" (characterised).
+  - Windows PowerShell 5.1: `Get-Item -LiteralPath` returns nothing, with
+    no error, for a missing key whose name has `[ ]` when a similar key
+    exists (`App[1]` vs `App1`); `ReadKey()` now treats `$null` as missing
+    (M27, fixed 2026-12-08).
   - `Write-OZORegistryKeyNameValue -Type` is ignored (D2). `-Value '5'
     -Type Dword` writes REG_SZ "5"; `-Type String` with `5` writes DWORD; a
     string containing `%` becomes ExpandString whatever `-Type` says.

@@ -24,6 +24,8 @@ Class OZORegistryKey {
     Hidden [PSCustomObject] $Logger = $null
     # PROPERTIES: Hidden PSCustomObject Lists
     Hidden [System.Collections.Generic.List[PSCustomObject]] $Names = @()
+    # PROPERTIES: Hidden String Lists (the named values in the key when it was last read; ProcessChanges removes only these)
+    Hidden [System.Collections.Generic.List[String]] $readNames = @()
     # METHODS: Constructor method
     OZORegistryKey([String]$KeyPath,[Boolean]$Display) {
         # Set properties
@@ -105,7 +107,11 @@ Class OZORegistryKey {
             # Key path is valid and set; try to get the key (LiteralPath, so [ and ] in key names are not wildcards)
             Try {
                 $this.Key = (Get-Item -LiteralPath $this.keyPath -ErrorAction Stop)
-                # Success
+                # Determine if nothing was returned (Windows PowerShell 5.1 returns nothing, without an error, for a missing key whose name contains [ or ])
+                If ($null -eq $this.Key) {
+                    # No key; set return
+                    $Return = $false
+                }
             } Catch {
                 # Failure; set return
                 $Return = $false
@@ -142,6 +148,10 @@ Class OZORegistryKey {
         # Local variables
         [String[]] $valueNames = $this.ReadValueNames()
         [String]   $valueKind  = $null
+        [Object]   $rawValue   = $null
+        # Remember the named values the key has now, so ProcessChanges removes only values that existed when the key was read
+        $this.readNames.Clear()
+        ForEach ($valueName in $valueNames) { $this.readNames.Add($valueName) }
         # Determine if the key has no named values
         If ($valueNames.Count -eq 0) {
             # Key has no named values (there may be a (default) value); set return
@@ -149,10 +159,18 @@ Class OZORegistryKey {
         } Else {
             # Key has one or more named values; iterate over the names
             ForEach ($valueName in $valueNames) {
-                # Create a name object; the constructor overload sets the type from the value's .NET type
-                $keyName = [OZORegistryKeyName]::new($valueName,$this.Key.GetValue($valueName,$null,"DoNotExpandEnvironmentNames"))
-                # Get the value kind from the registry
+                # Get the value and its kind from the registry
+                $rawValue  = $this.Key.GetValue($valueName,$null,"DoNotExpandEnvironmentNames")
                 $valueKind = $this.Key.GetValueKind($valueName).ToString()
+                # Determine if .NET returned no data (kinds such as REG_LINK and REG_RESOURCE_LIST, which it can't read)
+                If ($null -eq $rawValue) {
+                    # No data; represent the name with type Unknown and no value, so the key stays readable; ProcessChanges never writes it, and removes it only if the caller removes the name
+                    $keyName = [OZORegistryKeyName]::new($valueName,[Byte[]]$null)
+                    $keyName.Type = "Unknown"
+                } Else {
+                    # Data; create a name object; the constructor overload sets the type from the value's .NET type
+                    $keyName = [OZORegistryKeyName]::new($valueName,$rawValue)
+                }
                 # Determine if the value kind is one of the two string kinds, which have the same .NET type
                 If ($valueKind -eq "String" -Or $valueKind -eq "ExpandString") {
                     # Value kind is a string kind; use the kind in the registry, not a guess from the presence of a % character
@@ -378,8 +396,13 @@ Class OZORegistryKey {
         [Boolean] $Return = $true
         # Determine if Names contains Name
         If ($this.HasName($Name) -eq $true) {
-            # Names contains Name; determine if the new value has the same .NET type as the current value
-            If (($this.Names | Where-Object {$_.Name -eq $Name}).Value.GetType() -eq $Value.GetType()) {
+            # Names contains Name; determine if its value is of a kind this module can't read (type Unknown, no value)
+            If ($null -eq ($this.Names | Where-Object {$_.Name -eq $Name}).Value) {
+                # Unknown kind; the module can't write it, so log and set return
+                $this.Logger.Write(("The " + $Name + " name has a type this module can't write; name will not be updated."),"Warning")
+                $Return = $false
+            # ElseIf determine if the new value has the same .NET type as the current value
+            } ElseIf (($this.Names | Where-Object {$_.Name -eq $Name}).Value.GetType() -eq $Value.GetType()) {
                 # Types match; update the value
                 ($this.Names | Where-Object {$_.Name -eq $Name}).Value = $Value
             } Else {
@@ -476,10 +499,10 @@ Class OZORegistryKey {
                 }
                 # Determine if every add and update succeeded and the names were read; removals come last, and only then, so nothing is removed after a failure or when Names may not list every value
                 If ($Return -eq $true -And $this.namesRead -eq $true) {
-                    # Adds and updates succeeded and names were read; iterate over the named values in the registry to remove those not in Names
-                    ForEach ($Property in $valueNames) {
-                        # Determine if Names does not contain the named value
-                        If ($this.HasName($Property) -eq $false) {
+                    # Adds and updates succeeded and names were read; iterate over the named values the key had when it was read (not values another process added since), to remove those not in Names
+                    ForEach ($Property in $this.readNames) {
+                        # Determine if Names does not contain the named value and the registry still does
+                        If ($this.HasName($Property) -eq $false -And $valueNames -Contains $Property) {
                             # Names does not contain the named value; try to remove it
                             Try {
                                 Remove-ItemProperty -LiteralPath $this.keyPath -Name $Property -ErrorAction Stop
@@ -643,7 +666,7 @@ Function Get-OZORegistryKey {
         .SYNOPSIS
         Gets an object that represents a registry key, for reading and changing its values.
         .DESCRIPTION
-        The Get-OZORegistryKey function returns an OZORegistryKey object that represents a registry key, whether or not the key exists yet. Use the object's methods to read the value and type of each name, to stage names to add, update or remove, and then to write the staged changes with ProcessChanges(). ProcessChanges() requires Administrator privileges, even for keys in HKEY_CURRENT_USER, and makes the key's named values match the object: it adds new names, then updates changed values, then removes every named value that isn't in the object, but removes nothing if an add or update fails. It compares with the key as it is when called, so it also removes values another process added after the object read the key, and puts back values another process changed or removed. The (default) value is never read, changed or removed.
+        The Get-OZORegistryKey function returns an OZORegistryKey object that represents a registry key, whether or not the key exists yet. Use the object's methods to read the value and type of each name, to stage names to add, update or remove, and then to write the staged changes with ProcessChanges(). ProcessChanges() requires Administrator privileges, even for keys in HKEY_CURRENT_USER, and makes the key's named values match the object: it adds new names, then updates changed values, then removes every named value that isn't in the object, but removes nothing if an add or update fails. It writes the object over the key as it is when called, so it puts back values another process changed or removed after the object read the key (re-creating a deleted key), but keeps values another process added, because it removes only values that were in the key when the object read it. The (default) value is never read, changed or removed.
         .PARAMETER Key
         Specifies the registry key, in the short (HKLM:\...) or long (HKEY_LOCAL_MACHINE\...) format. The key can be an existing key or a new one.
         .PARAMETER Display

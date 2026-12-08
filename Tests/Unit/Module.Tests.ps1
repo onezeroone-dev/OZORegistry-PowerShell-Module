@@ -177,6 +177,24 @@ Describe "Help links" {
     }
 }
 
+Describe "Test safety layer coverage" {
+    It "guards every item cmdlet that the module calls, and the module makes no direct .NET registry writes" {
+        $OZOTestTokens = $null
+        $OZOTestErrors = $null
+        $ModuleAst = [System.Management.Automation.Language.Parser]::ParseFile($OZOTestPsm1Path, [ref]$OZOTestTokens, [ref]$OZOTestErrors)
+        $Called = @($ModuleAst.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ -match '^(New|Set|Remove|Rename|Copy|Move|Clear)-Item' } | Sort-Object -Unique)
+        $Called.Count | Should -BeGreaterThan 0
+        $DoublesPath = Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZORegistryTestDoubles.ps1"
+        $DoublesAst = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $DoublesPath).ProviderPath, [ref]$OZOTestTokens, [ref]$OZOTestErrors)
+        $Guarded = @($DoublesAst.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.CommandAst] -and $Node.GetCommandName() -eq "Mock" }, $true) | Where-Object { $_.Extent.Text -match 'Assert-OZOTestRegistryTarget' } | ForEach-Object { $_.CommandElements[($_.CommandElements.IndexOf(($_.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] -and $_.ParameterName -eq "CommandName" })) + 1)].Value })
+        ForEach ($Command in $Called) {
+            $Guarded | Should -Contain $Command -Because "the module calls $Command"
+        }
+        $DotNetWrites = @($ModuleAst.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $Node.Member.Extent.Text -match '^(SetValue|DeleteValue|DeleteSubKey|DeleteSubKeyTree|CreateSubKey|OpenSubKey|SetAccessControl)$' }, $true))
+        $DotNetWrites.Count | Should -Be 0 -Because "the test guard covers only the provider cmdlets; a .NET write path needs its own guard"
+    }
+}
+
 Describe "Test safety layer" {
     BeforeEach {
         . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZORegistryTestDoubles.ps1")
