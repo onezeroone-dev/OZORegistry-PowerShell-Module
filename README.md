@@ -32,7 +32,7 @@ Install-Module -Name OZORegistry
 Import-Module -Name OZORegistry
 ```
 
-Upgrading from version 1.0.1 or earlier, which was signed with an older code-signing certificate, needs an extra step; see [upgrading from version 1.0.1 or earlier in the change log](CHANGELOG.md#upgrading-from-version-101-or-earlier).
+Upgrading from version 1.0.1 or earlier, which was signed with an older code-signing certificate, needs an extra step: follow [Verified upgrade across the code-signing certificate change](Documentation/Verified-Upgrade.md). The [upgrading notes in the change log](CHANGELOG.md#upgrading-from-version-101-or-earlier) explain why.
 
 ## Getting started
 
@@ -101,9 +101,9 @@ Each name has a registry type. This table shows the name this module uses for ea
 | `Dword` | `REG_DWORD` | `Int32` | A 32-bit number, such as `5`. The registry stores it unsigned; PowerShell reads values above 2,147,483,647 as negative numbers. |
 | `ExpandString` | `REG_EXPAND_SZ` | `String` | A string that holds environment variables, such as `%SystemRoot%\inf`. The module reads it without expanding them, and writes any string that contains `%` as this type. |
 | `MultString` | `REG_MULTI_SZ` | `String[]` | An array of strings, such as `[String[]]@("one","two")`. The module spells this type `MultString`; Windows spells it `MultiString`, and `Write-OZORegistryKeyNameValue -Type` accepts both. |
-| `Unknown` | `REG_LINK`, `REG_RESOURCE_LIST`, `REG_FULL_RESOURCE_DESCRIPTOR` or `REG_RESOURCE_REQUIREMENTS_LIST` | None | A kind of value that .NET can't read. The module reports its type as `Unknown` and returns `Unhandled type` for its value. It never writes such a value, and removes it only when you remove its name with `RemoveKeyName()`. |
 | `Qword` | `REG_QWORD` | `Int64` | A 64-bit number, such as `[Int64]10`. The registry stores it unsigned; PowerShell reads values above 9,223,372,036,854,775,807 as negative numbers. |
 | `String` | `REG_SZ` | `String` | A string, such as `"OZO"`. |
+| `Unknown` | `REG_LINK`, `REG_RESOURCE_LIST`, `REG_FULL_RESOURCE_DESCRIPTOR` or `REG_RESOURCE_REQUIREMENTS_LIST` | None | A kind of value that .NET can't read. The module reports its type as `Unknown` and returns `Unhandled type` for its value. It never writes such a value, and removes it only when you remove its name with `RemoveKeyName()`. |
 
 ### Paths
 
