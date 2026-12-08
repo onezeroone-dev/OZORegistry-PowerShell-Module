@@ -179,3 +179,33 @@ in pwsh 7, 59 in 5.1. IDs match DECISIONS.md D3 and the test titles.
   REG_DWORD_BIG_ENDIAN, REG_LINK...) are read as `Binary` (byte array);
   updating one fails with "type mismatch". Seen for REG_NONE on 2026-12-08
   (reported as Binary); update path untested.
+
+## Contesta's mutants (2026-12-08; harnesses in the scratchpad, not kept)
+
+Round 1 at 5247644 and round 2 at 198ddc0, each mutant on a scratch copy in
+a child-process Pester run. **Killed:** M01 ValuesEqual case-insensitive;
+M02b array element comparison removed; M03 numeric equal always True; M04
+kind override for String/ExpandString removed; M05 `""` default-name filter
+removed; M06 removals after a failed add/update; M07 removals when names
+weren't read; M08 `Remove-ItemProperty -Path`; M09 no `-ErrorAction Stop`
+on Set-ItemProperty; M10 MultString mapping; M11 no re-read after success;
+M12 Names cleared after a partial failure; M13 HasName case-sensitive; M14
+console output; M15 hive case; M16 ValueFromPipeline off; M17 MultString
+as String; M18 Write's final return; M19 keyPathValid check (5.1 only, by
+design); M20-M23 log message and sentinel; M24 pending-changes message;
+M25 -Display ignored; M26 ReadKey `-Path`; M27 Test-Path `-Path`; M28
+elevation bypassed; M29 duplicate-add check; M30 update type check; M31
+RemoveKeyName no-op; M33 no clear before re-read; M34 Return in new key;
+M35 environment expansion; M36 alias removed; M37 manifest aliases; M38
+status string; M39 Dword as Int64; M40 `%` typing; M41 Display when
+non-interactive; M42 update type check forced. **Survived:** M32
+count-mismatch clear (unreachable). Round 2 new: N01 removal iterates live
+names; N02 readNames never filled; N03 readNames not cleared; N04 removal
+guard dropped; N05/N06 Unknown guard in UpdateKeyName; N07 Unknown removed
+without RemoveKeyName; N08 ReadKey `$null` check (5.1 only, by design); N09
+Unknown typed as Binary; N10 Unknown skipped; N11 Unknown rewritten. Final
+run at d684b3f: N03, N04, F3a (new-key loop skip removed), F3b (add-loop
+guard removed), F3ab (both): all killed in both editions.
+
+Note: `HKCU:\Software\Pester` holds 9 empty leftover keys (probably
+Pester's TestRegistry roots from killed runs); harmless. **Hypothesis**.

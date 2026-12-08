@@ -1,51 +1,61 @@
 # Status: resume here
 
-Last handoff: 2026-12-04
+Last handoff: 2026-12-08
 
-The project is in **onboarding**. Agents had not worked on it before
-2026-12-04. Pshelly read the module, manifest and docs, ran
-PSScriptAnalyzer, and probed it on a throwaway HKCU key (removed
-afterwards) with the administrator check and event log faked. Several
-serious bugs are confirmed, including a documented function that isn't
-exported, a registry type name Windows rejects, and `Get-OZORegistryKey`
-throwing on any key that has a default value plus named values (see
-[KNOWLEDGE.md](KNOWLEDGE.md#pitfalls-and-fixes)). The repo has **no
-automated tests**. No code or project docs have been changed.
+OZORegistry **1.1.0** is ready for release on `development`. Pshelly built a
+Pester suite on `TestRegistry:` with guard mocks that refuse any write
+outside it, then fixed B1-B16 under the consultant's broken-to-correct rule
+(D3), including a wildcard data-loss bug (B13). PaulBlart's review (no
+critical or high) led to D5; Contesta's audits found that 1.1.0 itself had
+made values added by other processes deletable (F1, restored to 1.0.1's
+behaviour), that unusual value kinds crashed every function (F2) and F3;
+all fixed (D6). Commela did the comments, help, Documentation pages,
+README and the Verified-Upgrade page; Lawra passed the notices and privacy
+wording. Contesta's final run: **Green and sound**, 199 passed, exit 0, in
+pwsh 7.6.10 and Windows PowerShell 5.1.26100 (mutants in
+[KNOWLEDGE.md](KNOWLEDGE.md)).
+
+Test command (repo root, unelevated): `pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1`
+and `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1`.
 
 ## Blocker
 
-None.
+None. merge-release waits for the human's go-ahead.
 
 ## Next steps
 
-0. **Context (2026-12-07):** this repo is part of the PowerShell modules
-   pass in OZO Systems Automation (global STATUS). Apply the licence
-   notices from
-   `~/Git/Orchestrator/claude/global-projects/ozo-systems-automation/LICENCE-SWEEP-2026-12-07.md`
-   and convert the UTF-16 manifest to UTF-8 with BOM (OVERVIEW decision);
-   OZOLogger-PowerShell-Module is the finished model (tests, runner,
-   README, SECURITY.md, `.gitattributes`). Private vulnerability reporting
-   is on.
-
-1. Read the onboarding plan,
-   [plans/ozoregistry-powershell-module-onboarding-plan-1.md](plans/ozoregistry-powershell-module-onboarding-plan-1.md),
-   and confirm its scope and order with the human (tests before fixes is
-   recommended: this module writes to the registry).
-2. Do milestone M4 (Pester suite on `TestRegistry:`), plan section D,
-   starting with characterisation tests of the verified bugs. CRITICAL.
-3. Do milestone M2 (initial code review), plan section B; agree the fix
-   list with the human before changing code.
-4. Do milestone M3 with Commela, plan section C.
+1. **Ask the human:** "OK to run merge-release for OZORegistry v1.1.0?" and
+   the questions below. If yes, run `merge-release` (check the CHANGELOG
+   1.1.0 date). The human signs (Sectigo) and publishes; 1.1.0 is the first
+   Sectigo-signed version, which the CHANGELOG and Verified-Upgrade page
+   already say.
+2. **Pending-changes redesign (1.2.0)** after the human approves
+   [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md):
+   M1 (ProcessChanges still reverts values other processes changed and
+   re-creates removed values or a deleted key, returning True), L1 (a value
+   literally named `(default)` hits the unnamed default), L3 (one handle).
+   The AST guard-coverage test will go red then by design: the guard needs a
+   .NET wrapper first.
+3. **Screenshot:** `OZORegistryKey.png` doesn't meet Microsoft's conditions
+   (no "Used with permission from Microsoft." caption; shows third-party
+   names). Retake it on the AD lab client
+   (`~/Git/Orchestrator/claude/knowledge/documentation-legal.md`), Commela
+   adds the caption.
 
 ## Done but unverified
 
-- Nothing. No code changed.
+- The Verified-Upgrade page's procedure was tested by Pshelly on other
+  modules' real Gallery files, not on OZORegistry 1.1.0 (unpublished).
+- Linux and macOS: Core is declared, but the module is Windows-registry only.
 
 ## Open questions
 
-- `ProcessChanges()` refuses to run unless the session is elevated, even for
-  `HKCU:` keys. Is that intended? Relaxing it for HKCU would be an opt-in
-  change.
-- `Write-OZORegistryKeyNameValue -Type` is ignored today. Decided
-  2026-12-07 (D2): choose default-or-opt-in after the characterisation
-  tests and a search of how the OZO scripts call it.
+- Approve the pending-changes plan; option (a) (pending changes only by
+  default, `ProcessChanges($true)` keeps 1.1.0's sync) or (b); include the
+  conflict check?
+- L4: drop the elevation check for HKCU? (PaulBlart: no security loss;
+  elevated HKCU is the elevated account's hive.)
+- D2: honour `-Type` when passed (Pshelly's recommendation)?
+- Keep "Unsupported" from ReturnKeyNameType, or "Name not found in Key"?
+  Drop the Error-level log for a key that doesn't exist yet? SupportsShouldProcess
+  on Write-OZORegistryKeyNameValue?

@@ -12,14 +12,20 @@ that runs in pwsh 7 and Windows PowerShell 5.1.
 
 Legend: `[x]` done · `[~]` in progress · `[ ]` pending · `[-]` dropped
 
-- [~] **M1: Understand the project**: agents know the class's staging model
-  and how each function fails. Onboarding docs written 2026-12-04. Plan:
+- [x] **M1: Understand the project** (2026-12-08): the staging model and
+  every function's failure modes are pinned by tests; KNOWLEDGE.md. Plan:
   [plans/ozoregistry-powershell-module-onboarding-plan-1.md](plans/ozoregistry-powershell-module-onboarding-plan-1.md)
-- [ ] **M2: Initial code review**: Pshelly's findings, grouped must fix /
-  should fix / consider, agreed with the human (plan section B).
-- [ ] **M3: Comments and documentation pass with Commela** (plan section C).
-- [ ] **M4: Automated test suite**: CRITICAL, there are no tests today
-  (plan section D). Recommended before the M2 fixes.
+- [x] **M2: Initial code review** (2026-12-08): B1-B16 fixed under the
+  consultant's broken-to-correct rule (D3); PaulBlart's review (D5) and
+  Contesta's audits (D6) fixed; behaviour changes held for the human.
+- [x] **M3: Comments and documentation pass with Commela** (2026-12-08):
+  help, Documentation pages, README, Verified-Upgrade page; Lawra passed.
+- [x] **M4: Automated test suite** (2026-12-08): 199 Pester tests on
+  TestRegistry, guarded; Contesta Green and sound.
+- [ ] **M5: Release 1.1.0**: waits for the human's go-ahead for merge-release.
+- [ ] **M6: Pending-changes redesign (1.2.0)**: M1 remainder, L1, L3; plan
+  [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md)
+  proposed, waits for the human.
 
 ## Plan variants
 
