@@ -40,6 +40,7 @@ list, so keep it accurate and don't remove past contributors.
 
 - Claude (consultant): onboarding setup and coordination
 - Pshelly: PowerShell expert; onboarding plan, Pester suite, M2 review and the 1.1.0 fixes
+- Commela: comments and documentation; M3 comment, help, README and Documentation pass for 1.1.0
 
 ## Project handoff rules
 

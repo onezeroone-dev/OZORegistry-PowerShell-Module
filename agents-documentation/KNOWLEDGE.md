@@ -151,7 +151,10 @@ in pwsh 7, 59 in 5.1. IDs match DECISIONS.md D3 and the test titles.
     simply doesn't exist yet, the normal first step of creating one.
   - `SetDisplay($true)` turns on the table display but not the logger's
     console output.
-  - Log text typos ("namues").
+  - Log text typos ("namues"): fixed in the M3 docs pass (Commela,
+    2026-12-08), with the missing space in "Failed to create registry key"
+    and the missing full stop in "Failed to add"; no test asserted the old
+    text.
 - **Hypothesis:** values of kinds the module doesn't model (REG_NONE,
   REG_DWORD_BIG_ENDIAN, REG_LINK...) are read as `Binary` (byte array);
   updating one fails with "type mismatch". Seen for REG_NONE on 2026-12-08
