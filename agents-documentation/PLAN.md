@@ -22,7 +22,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` pending · `[-]` dropped
   help, Documentation pages, README, Verified-Upgrade page; Lawra passed.
 - [x] **M4: Automated test suite** (2026-12-08): 199 Pester tests on
   TestRegistry, guarded; Contesta Green and sound.
-- [ ] **M5: Release 1.1.0**: waits for the human's go-ahead for merge-release.
+- [x] **M5: Release 1.1.0** (2026-12-08): merged and released on GitHub;
+  Gallery publish by the human.
 - [ ] **M6: Pending-changes redesign (1.2.0)**: M1 remainder, L1, L3; plan
   [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md)
   proposed, waits for the human.

@@ -2,7 +2,12 @@
 
 Last handoff: 2026-12-08
 
-OZORegistry **1.1.0** is ready for release on `development`. Pshelly built a
+**Released: v1.1.0** (2026-12-08, merge `3de0a26`,
+https://github.com/onezeroone-dev/OZORegistry-PowerShell-Module/releases/tag/v1.1.0).
+Not yet on the PowerShell Gallery: the human signs and publishes (next
+step 1).
+
+OZORegistry **1.1.0** history: Pshelly built a
 Pester suite on `TestRegistry:` with guard mocks that refuse any write
 outside it, then fixed B1-B16 under the consultant's broken-to-correct rule
 (D3), including a wildcard data-loss bug (B13). PaulBlart's review (no
@@ -20,15 +25,16 @@ and `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-Unit
 
 ## Blocker
 
-None. merge-release waits for the human's go-ahead.
+None.
 
 ## Next steps
 
-1. **Ask the human:** "OK to run merge-release for OZORegistry v1.1.0?" and
-   the questions below. If yes, run `merge-release` (check the CHANGELOG
-   1.1.0 date). The human signs (Sectigo) and publishes; 1.1.0 is the first
-   Sectigo-signed version, which the CHANGELOG and Verified-Upgrade page
-   already say.
+1. **The human:** sign (Sectigo) and publish 1.1.0 with
+   OZO-Publish-PowerShell 2.0.0 (set OZORegistry to 1.1.0 in its config).
+   Then the consultant verifies: `powershell.exe -NoProfile -File
+   .\ozo-publish-powershell.ps1 -Name OZORegistry -VerifyOnly` in that repo,
+   plus the Verified-Upgrade steps 1-3 (`Documentation/Verified-Upgrade.md`)
+   on a fresh `Save-Module`. That also settles "Done but unverified" below.
 2. **Pending-changes redesign (1.2.0)** after the human approves
    [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md):
    M1 (ProcessChanges still reverts values other processes changed and

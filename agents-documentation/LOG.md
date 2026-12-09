@@ -2,6 +2,12 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-08 (release 1.1.0)
+
+- Agents: consultant
+- Working-tree line endings fixed (17 files LF or mixed on disk; index already LF; re-checked out as CRLF, nothing to commit).
+- merge-release: PR #3 squash-merged as `3de0a26`; release v1.1.0 at https://github.com/onezeroone-dev/OZORegistry-PowerShell-Module/releases/tag/v1.1.0. `development` rebuilt from `main`. Gallery publish waits for the human.
+
 ## 2026-12-08 (night, docs only)
 
 - Agents: consultant
