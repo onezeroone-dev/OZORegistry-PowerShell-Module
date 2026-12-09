@@ -4,8 +4,12 @@ Last handoff: 2026-12-08
 
 **Released: v1.1.0** (2026-12-08, merge `3de0a26`,
 https://github.com/onezeroone-dev/OZORegistry-PowerShell-Module/releases/tag/v1.1.0).
-Not yet on the PowerShell Gallery: the human signs and publishes (next
-step 1).
+On the PowerShell Gallery, fully signed (the human published it with
+OZO-Publish-PowerShell 2.0.0). Verified 2026-12-08 by the consultant: the
+tool's `-VerifyOnly` (Verified) and the independent Verified-Upgrade check
+on a fresh `Save-Module` (OZORegistry 1.1.0, OZO 1.9.1, OZOLogger 1.2.1:
+every `.psd1`/`.psm1` signed by Sectigo `19427FB7...529D`, timestamped; 0
+failures).
 
 OZORegistry **1.1.0** history: Pshelly built a
 Pester suite on `TestRegistry:` with guard mocks that refuse any write
@@ -29,20 +33,14 @@ None.
 
 ## Next steps
 
-1. **The human:** sign (Sectigo) and publish 1.1.0 with
-   OZO-Publish-PowerShell 2.0.0 (set OZORegistry to 1.1.0 in its config).
-   Then the consultant verifies: `powershell.exe -NoProfile -File
-   .\ozo-publish-powershell.ps1 -Name OZORegistry -VerifyOnly` in that repo,
-   plus the Verified-Upgrade steps 1-3 (`Documentation/Verified-Upgrade.md`)
-   on a fresh `Save-Module`. That also settles "Done but unverified" below.
-2. **Pending-changes redesign (1.2.0)** after the human approves
+1. **Pending-changes redesign (1.2.0)** after the human approves
    [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md):
    M1 (ProcessChanges still reverts values other processes changed and
    re-creates removed values or a deleted key, returning True), L1 (a value
    literally named `(default)` hits the unnamed default), L3 (one handle).
    The AST guard-coverage test will go red then by design: the guard needs a
    .NET wrapper first.
-3. **Screenshot:** `OZORegistryKey.png` doesn't meet Microsoft's conditions
+2. **Screenshot:** `OZORegistryKey.png` doesn't meet Microsoft's conditions
    (no "Used with permission from Microsoft." caption; shows third-party
    names). Retake it on the AD lab client
    (`~/Git/Orchestrator/claude/knowledge/documentation-legal.md`), Commela
@@ -50,8 +48,6 @@ None.
 
 ## Done but unverified
 
-- The Verified-Upgrade page's procedure was tested by Pshelly on other
-  modules' real Gallery files, not on OZORegistry 1.1.0 (unpublished).
 - Linux and macOS: Core is declared, but the module is Windows-registry only.
 
 ## Open questions
