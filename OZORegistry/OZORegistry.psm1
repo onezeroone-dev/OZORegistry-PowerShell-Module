@@ -1,56 +1,71 @@
+# Copyright (C) 2025-2026 Andy Lievertz
+# This module is free software, released under the GNU General Public License,
+# version 2 only (GPL-2.0-only). It comes with no warranty, to the extent permitted
+# by law; see sections 11 and 12 of the licence:
+# https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+# SPDX-License-Identifier: GPL-2.0-only
+
+# Use strict mode for the whole module
+Set-StrictMode -Version Latest
+
 # CLASSES
+
+# OZORegistryKey class
 Class OZORegistryKey {
-    # PROPERTIES: Booleans, Strings
+    # PROPERTIES: Booleans
     [Boolean] $Display      = $false
     [Boolean] $keyExists    = $true
     [Boolean] $keyPathValid = $true
     [Boolean] $namesRead    = $true
+    # PROPERTIES: Strings
     [String]  $keyPath      = $null
-    # PROPERTIES: PSCustomObjects
+    # PROPERTIES: Hidden PSCustomObjects
     Hidden [PSCustomObject] $Key    = $null
     Hidden [PSCustomObject] $Logger = $null
-    # PROPERTIES: PSCustomObject Lists
+    # PROPERTIES: Hidden PSCustomObject Lists
     Hidden [System.Collections.Generic.List[PSCustomObject]] $Names = @()
+    # PROPERTIES: Hidden String Lists (the named values in the key when it was last read; ProcessChanges removes only these)
+    Hidden [System.Collections.Generic.List[String]] $readNames = @()
     # METHODS: Constructor method
     OZORegistryKey([String]$KeyPath,[Boolean]$Display) {
         # Set properties
         $this.Display = $Display
-        # Create a logger
+        # Create a logger object
         $this.Logger = (New-OZOLogger)
-        # Determine if Display is false and if so disable Logger display
+        # Determine if Display is false; if so, turn off the logger's console output
         If ($this.Display -eq $false) { $this.Logger.SetConsoleOutput("off") }
-        # Call ValidateKeyPath to determine if KeyPath format is valid [and populate this.KeyPath]
+        # Determine if the key path is valid; ValidateKeyPath also sets keyPath
         If ($this.ValidateKeyPath($KeyPath) -eq $true) {
-            # Key is valid
+            # Key path is valid; log
             $this.Logger.Write(("Using key path " + $this.keyPath + "."),"Information")
-            # Call ReadKey to set keyExists [and populate registryKey]
+            # Determine if the key can be read; ReadKey also sets Key
             If ($this.ReadKey() -eq $true) {
-                # Retrieved key; call ReadKeyNames [and populate Names]
+                # Key was read; determine if all its names can be read, which also populates Names
                 If ($this.ReadKeyNames() -eq $true) {
-                    # Able to read all key names
+                    # All names were read; log
                     $this.Logger.Write(($this.keyPath + " exists and all names read."),"Information")
-                    # Display key for user-interactive sessions
-                    $this.DisplayKey()                    
+                    # Display the key for user-interactive sessions
+                    $this.DisplayKey()
                 } Else {
-                    # No names found or unable to read all names; log
-                    $this.Logger.Write(($this.keyPath + " contains no names or some namues could not be read."),"Warning")
+                    # Key has no names or some names could not be read; log and set namesRead
+                    $this.Logger.Write(($this.keyPath + " contains no names or some names could not be read."),"Warning")
                     $this.namesRead = $false
                 }
             } Else {
-                # Unable to retrieve key; log
+                # Key could not be read (usually because it does not exist yet); log and set properties
                 $this.Logger.Write(("Key `"" + $KeyPath + "`" could not be read."),"Error")
                 $this.keyExists = $false
                 $this.namesRead = $false
             }
         } Else {
-            # Key format is not valid; log
+            # Key path is not valid; log and set properties
             $this.Logger.Write(("Key `"" + $KeyPath + "`" is not a valid path."),"Error")
             $this.keyExists = $false
             $this.keyPathValid  = $false
             $this.namesRead = $false
         }
     }
-    # METHODS: Validate key path method
+    # METHODS: ValidateKeyPath method
     Hidden [Boolean] ValidateKeyPath([String]$KeyPath) {
         # Control variable
         [Boolean] $Return = $true
@@ -60,121 +75,215 @@ Class OZORegistryKey {
         [String] $keyPathStart      = $null
         # Determine if KeyPath contains a \ character
         If ($KeyPath -Like "*\*") {
-            # KeyPath contains a \ character; split the string on \ and store the first string as keyPathStart
+            # KeyPath contains a \ character; store the part before the first \ as keyPathStart
             $keyPathStart = ($KeyPath -Split "\\" )[0]
-            # Determine if the first string is found in valid*Strings
+            # Determine if keyPathStart is a short or long hive name
             If (($validShortStrings + $validLongStrings) -Contains $keyPathStart) {
-                # First string appears in valid*Strings lists; determine if key is in validShortStrings
+                # keyPathStart is a hive name; determine if it is a short hive name
                 If ($validShortStrings -Contains $keyPathStart) {
-                    # Key is in the short format; convert to long format and set this.keyPath
+                    # Hive name is short; convert the path to the long format and set keyPath
                     $this.keyPath = ("Registry::" + (Convert-OZORegistryPath -RegistryPath $KeyPath))
                 } Else {
-                    # Key is in the long format; set this.keyPath
+                    # Hive name is long; set keyPath
                     $this.keyPath = ("Registry::" + $KeyPath)
                 }
             } Else {
-                # First string does not appear in valid*Strings
+                # keyPathStart is not a hive name; set return
                 $Return = $false
             }
         } Else {
-            # Path does not contain a \ character
+            # KeyPath does not contain a \ character; set return
             $Return = $false
         }
-        # return
+        # Return
         return $Return
     }
-    # METHODS: Read key method
+    # METHODS: ReadKey method
     Hidden [Boolean] ReadKey() {
         # Control variable
         [Boolean] $Return = $true
-         # Determine that Key is valid and set
-        If ($this.keyPathValid -eq $true -And $null -ne $this.keyPath) {
-            # Key is valid and set; try to get the key
+        # Determine if the key path is valid and set
+        If ($this.keyPathValid -eq $true -And [String]::IsNullOrEmpty($this.keyPath) -eq $false) {
+            # Key path is valid and set; try to get the key (LiteralPath, so [ and ] in key names are not wildcards)
             Try {
-                $this.Key = (Get-Item -Path $this.keyPath -ErrorAction Stop)
-                # Success
+                $this.Key = (Get-Item -LiteralPath $this.keyPath -ErrorAction Stop)
+                # Determine if nothing was returned (Windows PowerShell 5.1 returns nothing, without an error, for a missing key whose name contains [ or ])
+                If ($null -eq $this.Key) {
+                    # No key; set return
+                    $Return = $false
+                }
             } Catch {
-                # Failure
+                # Failure; set return
                 $Return = $false
             }
         } Else {
+            # Key path is not valid or not set; set return
             $Return = $false
         }
         # Return
         return $Return
     }
-    # METHODS: Read key names method
+    # METHODS: ReadValueNames method
+    Hidden [String[]] ReadValueNames() {
+        # Local variables
+        [System.Collections.Generic.List[String]] $valueNames = @()
+        # Determine if the key has been read
+        If ($null -ne $this.Key) {
+            # Key has been read; iterate over its value names
+            ForEach ($valueName in $this.Key.GetValueNames()) {
+                # Determine if the value name is not empty; the empty name is the (default) value, which this module never reads, writes or removes
+                If ($valueName -ne "") {
+                    # Value name is not empty; add it
+                    $valueNames.Add($valueName)
+                }
+            }
+        }
+        # Return
+        return $valueNames.ToArray()
+    }
+    # METHODS: ReadKeyNames method
     Hidden [Boolean] ReadKeyNames() {
         # Control variable
         [Boolean] $Return = $true
-        # Determine that registryKey is populated
-        If ($null -ne $this.Key) {
-            # Registry key is populated; determine if it has no properties
-            If ($this.Key.Property.Count -eq 0) {
-                # There are no properties; nothing to do
-                $Return = $false
-            # Otherwise determine if the Property count is 1 and it's Name is "(default)"
-            } ElseIf ($this.Key.ValueCount -eq 1 -And $this.Key.Property -Contains "(default)") {
-                # Key contains only one property and it is the (default) property; nothing to do
-                $Return = $false
-            } Else {
-                # Key contains one or more names that are not "(default)"; iterate through the names
-                ForEach ($keyProperty in $this.Key.Property) {
-                    $this.Names.Add(([OZORegistryKeyName]::new($keyProperty,$this.Key.GetValue($keyProperty,$null,"DoNotExpandEnvironmentNames"))))
+        # Local variables
+        [String[]] $valueNames = $this.ReadValueNames()
+        [String]   $valueKind  = $null
+        [Object]   $rawValue   = $null
+        # Remember the named values the key has now, so ProcessChanges removes only values that existed when the key was read
+        $this.readNames.Clear()
+        ForEach ($valueName in $valueNames) { $this.readNames.Add($valueName) }
+        # Determine if the key has no named values
+        If ($valueNames.Count -eq 0) {
+            # Key has no named values (there may be a (default) value); set return
+            $Return = $false
+        } Else {
+            # Key has one or more named values; iterate over the names
+            ForEach ($valueName in $valueNames) {
+                # Get the value and its kind from the registry
+                $rawValue  = $this.Key.GetValue($valueName,$null,"DoNotExpandEnvironmentNames")
+                $valueKind = $this.Key.GetValueKind($valueName).ToString()
+                # Determine if .NET returned no data (kinds such as REG_LINK and REG_RESOURCE_LIST, which it can't read)
+                If ($null -eq $rawValue) {
+                    # No data; represent the name with type Unknown and no value, so the key stays readable; ProcessChanges never writes it, and removes it only if the caller removes the name
+                    $keyName = [OZORegistryKeyName]::new($valueName,[Byte[]]$null)
+                    $keyName.Type = "Unknown"
+                } Else {
+                    # Data returned; create a name object, whose constructor overload sets the type from the value's .NET type
+                    $keyName = [OZORegistryKeyName]::new($valueName,$rawValue)
                 }
-                # Determine if the count of registry values does not match the number of objects in the Names list
-                If ($this.Key.ValueCount -ne $this.Names.Count) {
-                    # The counts do not match (some name could not be represented with a RegistryKeyName object); clear Names
-                    $this.Names = @()
-                    $Return = $false
+                # Determine if the value kind is one of the two string kinds, which have the same .NET type
+                If ($valueKind -eq "String" -Or $valueKind -eq "ExpandString") {
+                    # Value kind is a string kind; use the kind in the registry, not a guess from the presence of a % character
+                    $keyName.Type = $valueKind
                 }
+                # Add the name to Names
+                $this.Names.Add($keyName)
+            }
+            # Determine if the number of registry values does not match the number of objects in Names
+            If ($valueNames.Count -ne $this.Names.Count) {
+                # Counts do not match (some name could not be represented with an OZORegistryKeyName object); clear Names and set return
+                $this.Names.Clear()
+                $Return = $false
             }
         }
         # Return
         return $Return
     }
-    # METHODS: Set display method
+    # METHODS: HasName method
+    Hidden [Boolean] HasName([String]$Name) {
+        # Return true if Names contains Name (registry names are not case-sensitive)
+        return (@($this.Names | Where-Object { $_.Name -eq $Name }).Count -gt 0)
+    }
+    # METHODS: ConvertToValueKind method
+    Hidden static [String] ConvertToValueKind([String]$Type) {
+        # Determine if Type is this module's MultString spelling
+        If ($Type -eq "MultString") {
+            # Type is MultString; return the RegistryValueKind name that Windows accepts
+            return "MultiString"
+        }
+        # Return the type unchanged
+        return $Type
+    }
+    # METHODS: ValuesEqual method
+    Hidden static [Boolean] ValuesEqual([Object]$Left,[Object]$Right) {
+        # Local variables
+        [Object[]] $leftItems  = $null
+        [Object[]] $rightItems = $null
+        # Determine if either value is null
+        If ($null -eq $Left -Or $null -eq $Right) {
+            # A value is null; return true only if both are null
+            return ($null -eq $Left -And $null -eq $Right)
+        }
+        # Determine if either value is an array (Binary and MultString values)
+        If ($Left -is [Array] -Or $Right -is [Array]) {
+            # A value is an array; wrap both as arrays
+            $leftItems  = @($Left)
+            $rightItems = @($Right)
+            # Determine if the counts differ; if so, return false
+            If ($leftItems.Count -ne $rightItems.Count) { return $false }
+            # Iterate over the elements
+            For ([Int32] $Index = 0; $Index -lt $leftItems.Count; $Index++) {
+                # Determine if the elements differ; if so, return false
+                If ([OZORegistryKey]::ValuesEqual($leftItems[$Index],$rightItems[$Index]) -eq $false) { return $false }
+            }
+            # Return
+            return $true
+        }
+        # Determine if either value is a string
+        If ($Left -is [String] -Or $Right -is [String]) {
+            # A value is a string; return a case-sensitive comparison, so a change of letter case is written
+            return [String]::Equals([String]$Left,[String]$Right,[System.StringComparison]::Ordinal)
+        }
+        # Return a comparison of the numbers
+        return ($Left -eq $Right)
+    }
+    # METHODS: SetDisplay method
     [Void] SetDisplay([Boolean]$DisplayBool) {
-        # Determine if SetValue is true
+        # Determine if DisplayBool is true
         If ($DisplayBool -eq $true) {
-            # SetValue is true
+            # DisplayBool is true; set Display
             $this.Display = $true
         } Else {
-            # SetValue is false
+            # DisplayBool is false; set Display
             $this.Display = $false
         }
     }
-    # METHODS: Display key method
+    # METHODS: DisplayKey method
     [Void] DisplayKey() {
         # Control variable
         [Boolean] $changesPending = $false
-        # Determine if session is user-interactive
+        # Local variables
+        [String[]] $valueNames = @()
+        # Determine if the session is user-interactive and Display is true
         If ((Get-OZOUserInteractive) -eq $true -And $this.Display -eq $true) {
-            # Session is user-interactive and Display is True; determine if the counts do not match
-            If ($this.Key.ValueCount -ne $this.Names.Count) {
-                # Counts do not match; Names have been added or removed
+            # Session is user-interactive and Display is true; get the named values in the registry
+            $valueNames = $this.ReadValueNames()
+            # Determine if the registry and Names have different counts
+            If ($valueNames.Count -ne $this.Names.Count) {
+                # Counts differ; names have been added or removed
                 $changesPending = $true
             }
-            # Iterate through the key properties
-            ForEach ($Property in $this.Key.Property) {
-                # Determine if the Name is found in Names
-                If ($this.Names.Name -Contains $Property) {
-                    # Determine if the Key.Property value does not match the Name.Value
-                    If ($this.Key.GetValue($Property,$null,"DoNotExpandEnvironmentNames") -ne $this.ReturnKeyNameValue($Property)) {
-                        # Values do not match
+            # Iterate over the named values in the registry
+            ForEach ($Property in $valueNames) {
+                # Determine if the name is in Names
+                If ($this.HasName($Property) -eq $true) {
+                    # Name is in Names; determine if the registry value differs from the value in Names
+                    If ([OZORegistryKey]::ValuesEqual($this.Key.GetValue($Property,$null,"DoNotExpandEnvironmentNames"),($this.Names | Where-Object {$_.Name -eq $Property}).Value) -eq $false) {
+                        # Values differ; a change is pending
                         $changesPending = $true
                     }
                 }
             }
-            # Display the key representation
+            # Display the names as a table
             $this.Names | Select-Object -Property Name,Type,Value | Format-Table | Out-Host
             # Determine if any changes are pending
             If ($changesPending -eq $true) {
+                # Changes are pending; tell the user
                 "`r`nThere are pending changes. Use ProcessChanges() to apply these changes to the registry key." | Out-Host
             }
         }
     }
-    # METHODS: Return registry key name value method
+    # METHODS: ReturnKeyNameValue method
     [Object] ReturnKeyNameValue($Name) {
         # Local variables
         [PSCustomObject] $keyName = $null
@@ -185,10 +294,10 @@ Class OZORegistryKey {
                 # Key exists; determine if the names were read
                 If ($this.namesRead -eq $true) {
                     # Names were read; determine if Names contains Name
-                    If ($this.Names.Name -Contains $Name) {
-                        # Get the specific Name as keyName
+                    If ($this.HasName($Name) -eq $true) {
+                        # Names contains Name; get it as keyName
                         $keyName = ($this.Names | Where-Object {$_.Name -eq $Name})
-                        # Switch on Type and return the value as the corresponding type
+                        # Switch on Type to return the value as the corresponding .NET type
                         Switch ($keyName.Type.ToLower()) {
                             "binary"       { return [Byte[]]   $keyName.Value   }
                             "dword"        { return [Int32]    $keyName.Value   }
@@ -199,201 +308,228 @@ Class OZORegistryKey {
                             default        { return [String]   "Unhandled type" }
                         }
                     } Else {
-                        # Name not found in Names.Name
+                        # Names does not contain Name; return the status
                         return "Name not found in Key"
                     }
                 } Else {
-                    # Could not read names
+                    # Names were not read; return the status
                     return "Could not read key names"
                 }
             } Else {
-                # Key path does not exist
+                # Key does not exist; return the status
                 return "Key not found"
             }
         } Else {
-            # Key Path is not valid
+            # Key path is not valid; return the status
             return "Key path is not valid"
         }
-        #Return
+        # Return
         return "Unsupported"
     }
-    # METHODS: Return registry key name type method
+    # METHODS: ReturnKeyNameType method
     [String] ReturnKeyNameType($Name) {
-        # Determine if key is valid
+        # Determine if the key path is valid
         If ($this.keyPathValid -eq $true) {
             # Key path is valid; determine if the key exists
             If ($this.keyExists -eq $true) {
                 # Key exists; determine if the names were read
                 If ($this.namesRead -eq $true) {
-                    # Names were read; determine if Name exists in Names list
-                    If ($this.Names.Name -Contains $Name) {
-                        # Name exists in Names list; return the value as string
+                    # Names were read; determine if Names contains Name
+                    If ($this.HasName($Name) -eq $true) {
+                        # Names contains Name; return its type
                         return ($this.Names | Where-Object {$_.Name -eq $Name}).Type
                     }
                 } Else {
-                    # Could not read names
+                    # Names were not read; return the status
                     return "Could not read key names"
                 }
             } Else {
-                # Key path does not exist
+                # Key does not exist; return the status
                 return "Key not found"
             }
         } Else {
-            # Key Path is not valid
+            # Key path is not valid; return the status
             return "Key path is not valid"
         }
-        # Return
+        # Return (also reached when Names does not contain Name)
         return "Unsupported"
     }
-    # METHODS: Add key name method
+    # METHODS: AddKeyName method
     [Boolean] AddKeyName([String]$Name,$Value) {
         # Control variable
         [Boolean] $Return = $true
-        # Determine if Name already exists in Names
-        If ($this.Names.Name -Contains $Name) {
-            # Names already contains Name
+        # Determine if Names already contains Name
+        If ($this.HasName($Name) -eq $true) {
+            # Names already contains Name; log and set return
             $this.Logger.Write(("Key already contains a " + $Name + " name; skipping."),"Warning")
             $Return = $false
         } Else {
-            # Names does not already contain this Name; add to list
+            # Names does not contain Name; add it
             $this.Names.Add(([OZORegistryKeyName]::new($Name,$Value)))
         }
-        # Display key values for user-interactive sessions
+        # Display the key for user-interactive sessions
         $this.DisplayKey()
         # Return
         return $Return
     }
-    # METHODS: Add key name method
+    # METHODS: RemoveKeyName method
     [Boolean] RemoveKeyName([String]$Name) {
         # Control variable
         [Boolean] $Return = $true
-        # Determine if Name exists in Names
-        If ($this.Names.Name -Contains $Name) {
+        # Determine if Names contains Name
+        If ($this.HasName($Name) -eq $true) {
             # Names contains Name; remove it
             $this.Names.Remove(($this.Names | Where-Object {$_.Name -eq $Name}))
         } Else {
-            # Names does not contain Name; nothing to do
+            # Names does not contain Name; log and set return
             $this.Logger.Write(("Key does not contain a " + $Name + " name; skipping."),"Warning")
             $Return = $false
         }
-        # Display key values for user-interactive sessions
+        # Display the key for user-interactive sessions
         $this.DisplayKey()
         # Return
         return $Return
     }
-    # METHODS: Update key name method
+    # METHODS: UpdateKeyName method
     [Boolean] UpdateKeyName([String]$Name,$Value) {
         # Control variable
         [Boolean] $Return = $true
-        # Determine if this Name exists in Names
-        If ($this.Names.Name -Contains $Name) {
-            # Namee exists; determine if types match
-            If (($this.Names | Where-Object {$_.Name -eq $Name}).Value.GetType() -eq $Value.GetType()) {
-                # Types match; update with new Value
+        # Determine if Names contains Name
+        If ($this.HasName($Name) -eq $true) {
+            # Names contains Name; determine if its value is of a kind this module can't read (type Unknown, no value)
+            If ($null -eq ($this.Names | Where-Object {$_.Name -eq $Name}).Value) {
+                # Unknown kind; the module can't write it, so log and set return
+                $this.Logger.Write(("The " + $Name + " name has a type this module can't write; name will not be updated."),"Warning")
+                $Return = $false
+            # ElseIf determine if the new value has the same .NET type as the current value
+            } ElseIf (($this.Names | Where-Object {$_.Name -eq $Name}).Value.GetType() -eq $Value.GetType()) {
+                # Types match; update the value
                 ($this.Names | Where-Object {$_.Name -eq $Name}).Value = $Value
             } Else {
+                # Types do not match; log and set return
                 $this.Logger.Write("Types do not match; name will not be updated.","Warning")
                 $Return = $false
             }
         } Else {
-            # Value does not exist; add it
+            # Names does not contain Name; add it
             $Return = ($this.AddKeyName([String]$Name,$Value))
         }
-        # Display key values for user-interactive sessions
+        # Display the key for user-interactive sessions
         $this.DisplayKey()
         # Return
         return $Return
     }
-    # METHODS: Process changes method
+    # METHODS: ProcessChanges method
     [Boolean] ProcessChanges() {
         # Control variable
         [Boolean] $Return = $true
-        # Determine that operator is local Administrator
+        # Local variables
+        [String[]] $valueNames = @()
+        # Determine if the operator is a local Administrator
         If ((Test-OZOLocalAdministrator) -eq $true) {
-            # Operator is local Administrator; determine if key does not exist
-            If ([Boolean](Test-Path -Path $this.keyPath -ErrorAction SilentlyContinue) -eq $false) {
+            # Operator is a local Administrator; determine if the key path is not valid
+            If ($this.keyPathValid -eq $false) {
+                # Key path is not valid; log and set return
+                $this.Logger.Write("The key path is not valid; no changes were written.","Error")
+                $Return = $false
+            # ElseIf determine if the key does not exist (LiteralPath throughout, so [ and ] in key and value names are not wildcards)
+            } ElseIf ([Boolean](Test-Path -LiteralPath $this.keyPath -ErrorAction SilentlyContinue) -eq $false) {
                 # Key does not exist; try to create it
                 Try {
-                    New-Item -Path $this.keyPath -ErrorAction Stop
-                    # Success; iterate through Values
+                    $null = New-Item -Path $this.keyPath -ErrorAction Stop
+                    # Success; iterate over Names
                     ForEach ($Name in $this.Names) {
-                        # Try to create each value
+                        # Determine if the name has a type this module can't write (type Unknown, no value); never create it
+                        If ($Name.Type -eq "Unknown") { continue }
+                        # Try to create the value
                         Try {
-                            New-ItemProperty -Path $this.keyPath -Name $Name.Name -Value $Name.Value -PropertyType $Name.Type -ErrorAction Stop
+                            $null = New-ItemProperty -LiteralPath $this.keyPath -Name $Name.Name -Value $Name.Value -PropertyType ([OZORegistryKey]::ConvertToValueKind($Name.Type)) -ErrorAction Stop
                             # Success
                         } Catch {
-                            # Failure
-                            $this.Logger.Write(("Error creating " + $Name.Name + " in " + $this.keyPath + "."),"Error")
+                            # Failure; log the reason (the exception message, never the value) and set return
+                            $this.Logger.Write(("Error creating " + $Name.Name + " in " + $this.keyPath + ". " + $_.Exception.Message),"Error")
                             $Return = $false
                         }
                     }
                 } Catch {
-                    # Failure
-                    $this.Logger.Write(("Failed to create registry key" + $this.keyPath + "."),"Error")
+                    # Failure; log the reason (the exception message, never the value) and set return
+                    $this.Logger.Write(("Failed to create registry key " + $this.keyPath + ". " + $_.Exception.Message),"Error")
                     $Return = $false
                 }
             } Else {
-                # The key already exists; perform the remove operation - iterate through the properties in Key
-                ForEach ($Property in $this.Key.Property) {
-                    # Determine if the property is not found in Values.Name
-                    If ($this.Names.Name -NotContains $Property) {
-                        # Property is not found in Values.Name; try to delete it
+                # Key exists; get its named values (never the (default) value)
+                $valueNames = $this.ReadValueNames()
+                # Iterate over Names to add the values that are new
+                ForEach ($Name in $this.Names) {
+                    # Determine if the registry does not contain the name and the name has a type this module can write (never re-create a type Unknown value)
+                    If ($valueNames -NotContains $Name.Name -And $Name.Type -ne "Unknown") {
+                        # Registry does not contain the name; try to add it
                         Try {
-                            Remove-ItemProperty -Path $this.keyPath -Name $Property -ErrorAction Stop
+                            $null = New-ItemProperty -LiteralPath $this.keyPath -Name $Name.Name -Value $Name.Value -PropertyType ([OZORegistryKey]::ConvertToValueKind($Name.Type)) -ErrorAction Stop
                             # Success
                         } Catch {
-                            # Failure
-                            $this.Logger.Write(("Failed to remove " + $Property + " from " + $this.keyPath + "."),"Error")
+                            # Failure; log the reason (the exception message, never the value) and set return
+                            $this.Logger.Write(("Failed to add " + $Name.Name + " to " + $this.keyPath + ". " + $_.Exception.Message),"Error")
                             $Return = $false
                         }
                     }
                 }
-                # Perform the update operation - iterate through the Names
+                # Iterate over Names to update the values that changed
                 ForEach ($Name in $this.Names) {
-                    # Determine that Key.Property contains Name.Name
-                    If ($this.Key.Property -Contains $Name.Name) {
-                        # Key.Property contains Name.Name; determine that Name.Value is different from the Key.Property value
-                        If ($Name.Value -ne $this.Key.GetValue($Name.Name)) {
-                            # Name.Value and the Key.Property value do not match; determine if the types match
-                            If ($Name.Type -eq $this.Key.GetValueKind($Name.Name)) {
-                                # Types match; try to update
+                    # Determine if the registry contains the name
+                    If ($valueNames -Contains $Name.Name) {
+                        # Registry contains the name; determine if the value in Names differs from the registry value
+                        If ([OZORegistryKey]::ValuesEqual($Name.Value,$this.Key.GetValue($Name.Name,$null,"DoNotExpandEnvironmentNames")) -eq $false) {
+                            # Values differ; determine if the types match
+                            If ([OZORegistryKey]::ConvertToValueKind($Name.Type) -eq $this.Key.GetValueKind($Name.Name).ToString()) {
+                                # Types match; try to update the value
                                 Try {
-                                    Set-ItemProperty -Path $this.keyPath -Name $Name.Name -Value $Name.Value
+                                    Set-ItemProperty -LiteralPath $this.keyPath -Name $Name.Name -Value $Name.Value -ErrorAction Stop
                                     # Success
                                 } Catch {
-                                    # Failure
-                                    $this.Logger.Write(("Unable to update " + $Name.Name + " in " + $this.keyPath + "."),"Error")
+                                    # Failure; log the reason (the exception message, never the value) and set return
+                                    $this.Logger.Write(("Unable to update " + $Name.Name + " in " + $this.keyPath + ". " + $_.Exception.Message),"Error")
                                     $Return = $false
                                 }
                             } Else {
-                                # Types do not match
+                                # Types do not match; log and set return
                                 $this.Logger.Write(("Type mismatch when attempting to update " + $Name.Name + " in " + $this.keyPath + "."),"Error")
                                 $Return = $false
                             }
                         }
                     }
                 }
-                # Perform the add operation - iterate through the Names in Value
-                ForEach ($Name in $this.Names) {
-                    # Determine if the properties in Key do not contain Value
-                    If ($this.Key.Property -NotContains $Name.Name) {
-                        # Key does not contain Value; try to add it
-                        Try {
-                            New-ItemProperty -Path $this.keyPath -Name $Name.Name -Value $Name.Value -PropertyType $Name.Type -ErrorAction Stop
-                            # Success
-                        } Catch {
-                            # Failure
-                            $this.Logger.Write(("Failed to add " + $Name.Name + " to " + $this.keyPath),"Error")
-                            $Return = $false
+                # Determine if every add and update succeeded and the names were read; removals come last, and only then, so nothing is removed after a failure or when Names may not list every value
+                If ($Return -eq $true -And $this.namesRead -eq $true) {
+                    # Adds and updates succeeded and names were read; iterate over the named values the key had when it was read (not values another process added since), to remove those not in Names
+                    ForEach ($Property in $this.readNames) {
+                        # Determine if Names does not contain the named value and the registry still does
+                        If ($this.HasName($Property) -eq $false -And $valueNames -Contains $Property) {
+                            # Names does not contain the named value; try to remove it
+                            Try {
+                                Remove-ItemProperty -LiteralPath $this.keyPath -Name $Property -ErrorAction Stop
+                                # Success
+                            } Catch {
+                                # Failure; log the reason (the exception message, never the value) and set return
+                                $this.Logger.Write(("Failed to remove " + $Property + " from " + $this.keyPath + ". " + $_.Exception.Message),"Error")
+                                $Return = $false
+                            }
                         }
                     }
-                    
                 }
             }
-            # Reread the key
-            $this.ReadKey()
+            # Determine if all changes were written
+            If ($Return -eq $true) {
+                # All changes were written; reread the key and its names, so the object matches the registry
+                $this.keyExists = $this.ReadKey()
+                $this.Names.Clear()
+                $this.namesRead = ($this.keyExists -And $this.ReadKeyNames())
+            } Else {
+                # Some changes failed; reread the key but keep Names, so the pending changes are not lost
+                $null = $this.ReadKey()
+            }
         } Else {
-            # Operator is not local Administrator
+            # Operator is not a local Administrator; log and set return
             $this.Logger.Write("Writing registry keys requires Administrator privileges.","Error")
             $Return = $false
         }
@@ -404,279 +540,309 @@ Class OZORegistryKey {
     }
 }
 
+# OZORegistryKeyName class
 Class OZORegistryKeyName {
-    # PROPERTIES
+    # PROPERTIES: Strings
     [String]  $Name = $null
     [String]  $Type = $null
-    # METHODS: Constructor method [Binary]
+    # METHODS: Constructor method (Binary)
     OZORegistryKeyName([String]$Name,[Byte[]]$Value) {
         # Set properties
         $this.Name = $Name
         $this.Type = "Binary"
-        # Add and set Data property
+        # Add and set the Value property
         Add-Member -InputObject $this -MemberType NoteProperty -Name "Value" -TypeName "Byte[]" -Value $Value -Force
     }
-    # METHODS: Constructor method [Dword]
+    # METHODS: Constructor method (Dword)
     OZORegistryKeyName([String]$Name,[Int32]$Value) {
         # Set properties
         $this.Name = $Name
         $this.Type = "Dword"
-        # Add and set Data property
+        # Add and set the Value property
         Add-Member -InputObject $this -MemberType NoteProperty -Name "Value" -TypeName "Int32" -Value $Value -Force
     }
-    # METHODS: Constructor method [ExpandString|String]
+    # METHODS: Constructor method (ExpandString or String)
     OZORegistryKeyName([String]$Name,[String]$Value) {
         # Set properties
         $this.Name = $Name
-        # Determine if string contains a % character
+        # Determine if the value contains a % character
         If ($Value -Like "*%*") {
-            # Data contains a %
+            # Value contains a % character; set Type to ExpandString
             $this.Type = "ExpandString"
         } Else {
-            # Data does not contain a % character
+            # Value does not contain a % character; set Type to String
             $this.Type = "String"
         }
-        # Add the Data property with the correct type
+        # Add and set the Value property
         Add-Member -InputObject $this -MemberType NoteProperty -Name "Value" -TypeName "String" -Value $Value -Force
     }
-    # METHODS: Constructor method [MultString]
+    # METHODS: Constructor method (MultString)
     OZORegistryKeyName([String]$Name,[String[]]$Value) {
         # Set properties
         $this.Name = $Name
         $this.Type = "MultString"
-        # Add and set Data property
+        # Add and set the Value property
         Add-Member -InputObject $this -MemberType NoteProperty -Name "Value" -TypeName "String[]" -Value $Value -Force
     }
-    # METHODS: Constructor method [Qword]
+    # METHODS: Constructor method (Qword)
     OZORegistryKeyName([String]$Name,[Int64]$Value) {
         # Set properties
         $this.Name = $Name
         $this.Type = "Qword"
-        # Add and set Data property
+        # Add and set the Value property
         Add-Member -InputObject $this -MemberType NoteProperty -Name "Value" -TypeName "Int64" -Value $Value -Force
     }
 }
 
 # FUNCTIONS
+
+# Convert-OZORegistryPath function
 Function Convert-OZORegistryPath {
     <#
         .SYNOPSIS
-        See description.
+        Converts a registry path between the short and long hive formats.
         .DESCRIPTION
-        Converts a registry string from one format to another, e.g., "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion" to "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion". If the input string is invalid, it is returned unmodified.
+        The Convert-OZORegistryPath function converts a registry path that starts with a short hive name, such as HKLM:\, to the long format, such as HKEY_LOCAL_MACHINE\, and converts a path in the long format to the short format. It recognizes the HKCR:, HKCU:, HKLM:, HKU: and HKCC: hives in any letter case, and changes only the hive at the start of the path. A path that doesn't start with a recognized hive is returned unchanged. Convert-OZORegistryString is an alias of this function.
         .PARAMETER RegistryPath
-        The registry string to convert. Accepts pipeline input.
+        Specifies the registry path to convert. You can pipe one or more paths to this function.
         .EXAMPLE
-        Convert-OZORegistryPath -Path "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion"
-        HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion
+        Convert-OZORegistryPath -RegistryPath "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion"
+        This command converts the long path to HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion.
         .EXAMPLE
-        Convert-OZORegistryPath -Path "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion"
-        HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion
+        Convert-OZORegistryPath -RegistryPath "HKCU:\Software\Microsoft\Windows\CurrentVersion"
+        This command converts the short path to HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion.
         .EXAMPLE
-        "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion" | Convert-OZORegistryPath
-        HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion
+        "HKEY_LOCAL_MACHINE\SOFTWARE\One Zero One", "hkcu:\Software\Example" | Convert-OZORegistryPath
+        This command converts two piped paths, returning HKLM:\SOFTWARE\One Zero One and HKEY_CURRENT_USER\Software\Example.
+        .INPUTS
+        System.String. You can pipe registry paths to this function.
+        .OUTPUTS
+        System.String. This function returns the converted path for each input path.
         .LINK
         https://github.com/onezeroone-dev/OZORegistry-PowerShell-Module/blob/main/Documentation/Convert-OZORegistryPath.md
     #>
+
     # Parameters
-    [CmdletBinding()] Param (
-        [Parameter(Mandatory=$true,HelpMessage="The registry path to convert")][String]$RegistryPath
+    [CmdletBinding()]
+    [OutputType([String])]
+    Param (
+        [Parameter(Mandatory=$true,ValueFromPipeline=$true,HelpMessage="Specifies the registry path to convert. You can pipe one or more paths to this function.")][String]$RegistryPath
     )
-    # Switch on RegistryPath
-    Switch($RegistryPath) {
-        {$_ -Like "HKCR:\*"              } { return $RegistryPath.Replace("HKCR:","HKEY_CLASSES_ROOT")   }
-        {$_ -Like "HKCU:\*"              } { return $RegistryPath.Replace("HKCU:","HKEY_CURRENT_USER")   }
-        {$_ -Like "HKLM:\*"              } { return $RegistryPath.Replace("HKLM:","HKEY_LOCAL_MACHINE")  }
-        {$_ -Like "HKU:\*"               } { return $RegistryPath.Replace("HKU:" ,"HKEY_USERS")          }
-        {$_ -Like "HKCC:\*"              } { return $RegistryPath.Replace("HKCC:","HKEY_CURRENT_CONFIG") }
-        {$_ -Like "HKEY_CLASSES_ROOT\*"  } { return $RegistryPath.Replace("HKEY_CLASSES_ROOT","HKCR:")   }
-        {$_ -Like "HKEY_CURRENT_USER\*"  } { return $RegistryPath.Replace("HKEY_CURRENT_USER","HKCU:")   }
-        {$_ -Like "HKEY_LOCAL_MACHINE\*" } { return $RegistryPath.Replace("HKEY_LOCAL_MACHINE","HKLM:")  }
-        {$_ -Like "HKEY_USERS\*"         } { return $RegistryPath.Replace("HKEY_USERS","HKU:")           }
-        {$_ -Like "HKEY_CURRENT_CONFIG\*"} { return $RegistryPath.Replace("HKEY_CURRENT_CONFIG","HKCC:") }
-        default                            { return $RegistryPath                                        }
+    Begin {
+        # Map the short name of each hive to its long name
+        $Hives = [Ordered]@{
+            "HKCR:" = "HKEY_CLASSES_ROOT"
+            "HKCU:" = "HKEY_CURRENT_USER"
+            "HKLM:" = "HKEY_LOCAL_MACHINE"
+            "HKU:"  = "HKEY_USERS"
+            "HKCC:" = "HKEY_CURRENT_CONFIG"
+        }
+    }
+    Process {
+        # Start with the path unchanged, for input that matches no hive
+        [String] $Converted = $RegistryPath
+        # Iterate over the hives
+        ForEach ($Short in $Hives.Keys) {
+            # Determine if the path starts with the short hive name (in any letter case)
+            If ($RegistryPath.StartsWith(($Short + "\"),[System.StringComparison]::OrdinalIgnoreCase) -eq $true) {
+                # Path starts with the short hive name; replace only that hive with the long name
+                $Converted = ($Hives[$Short] + $RegistryPath.Substring($Short.Length))
+                # Break
+                break
+            # ElseIf determine if the path starts with the long hive name (in any letter case)
+            } ElseIf ($RegistryPath.StartsWith(($Hives[$Short] + "\"),[System.StringComparison]::OrdinalIgnoreCase) -eq $true) {
+                # Path starts with the long hive name; replace only that hive with the short name
+                $Converted = ($Short + $RegistryPath.Substring($Hives[$Short].Length))
+                # Break
+                break
+            }
+        }
+        # Return the converted path for this input
+        $Converted
     }
 }
 
+# Get-OZORegistryKey function
 Function Get-OZORegistryKey {
     <#
         .SYNOPSIS
-        See description.
+        Gets an object that represents a registry key, for reading and changing its values.
         .DESCRIPTION
-        Returns an OZORegistryKey object that represents a registry key (whether existing or not). The object contains methods for reading, adding, updating, and removing key values; and a method for processing (writing) the changes to the registry. This function (and resulting object) is the most robust and flexible use of this module.
+        The Get-OZORegistryKey function returns an OZORegistryKey object that represents a registry key, whether or not the key exists yet. Use the object's methods to read the value and type of each name, to stage names to add, update or remove, and then to write the staged changes with ProcessChanges(). ProcessChanges() requires Administrator privileges, even for keys in HKEY_CURRENT_USER, and makes the key's named values match the object: it adds new names, then updates changed values, then removes every named value that isn't in the object, but removes nothing if an add or update fails. It writes the object over the key as it is when called, so it puts back values another process changed or removed after the object read the key (re-creating a deleted key), but keeps values another process added, because it removes only values that were in the key when the object read it. The (default) value is never read, changed or removed.
         .PARAMETER Key
-        The registry key in the short ("HKLM:\...") or long ("HKEY_LOCAL_MACHINE\...") format. Key may be an existing key or a new (non-existing) key.
+        Specifies the registry key, in the short (HKLM:\...) or long (HKEY_LOCAL_MACHINE\...) format. The key can be an existing key or a new one.
         .PARAMETER Display
-        Display console messages (effective only for user-interactive sessions).
+        Indicates that this function, and the object it returns, write messages and a table of the key's names and values to the console. The console output appears only in user-interactive sessions, and a transcript records it.
         .EXAMPLE
-        $ozoRegistryKey = (Get-OZORegistryKey -Key "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion" -Display)
-        Using key path Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion.
-        Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion exists and all values read.
-
-        Name                     Type         Value
-        ----                     ----         ----
-        ProgramFilesDir          String       C:\Program Files
-        CommonFilesDir           String       C:\Program Files\Common Files
-        ProgramFilesDir (x86)    String       C:\Program Files (x86)
-        CommonFilesDir (x86)     String       C:\Program Files (x86)\Common Files
-        CommonW6432Dir           String       C:\Program Files\Common Files
-        DevicePath               ExpandString %SystemRoot%\inf
-        MediaPathUnexpanded      ExpandString %SystemRoot%\Media
-        ProgramFilesPath         ExpandString %ProgramFiles%
-        ProgramW6432Dir          String       C:\Program Files
+        $ozoRegistryKey = Get-OZORegistryKey -Key "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion"
+        This command gets an object that represents the CurrentVersion key, without console output.
         .EXAMPLE
-        $ozoRegistryKey = (Get-OZORegistryKey -Key "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion")
-        .EXAMPLE
-        $ozoRegistryKey = (Get-OZORegistryKey -Key "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion")
-        $ozoRegistryKey.DisplayKeyValues()
-        $ozoRegistryKey.SetDisplay($true)
-        $ozoRegistryKey.DisplayKeyValues()
-
-        Name                     Type         Value
-        ----                     ----         ----
-        ProgramFilesDir          String       C:\Program Files
-        CommonFilesDir           String       C:\Program Files\Common Files
-        ProgramFilesDir (x86)    String       C:\Program Files (x86)
-        CommonFilesDir (x86)     String       C:\Program Files (x86)\Common Files
-        CommonW6432Dir           String       C:\Program Files\Common Files
-        DevicePath               ExpandString %SystemRoot%\inf
-        MediaPathUnexpanded      ExpandString %SystemRoot%\Media
-        ProgramFilesPath         ExpandString %ProgramFiles%
-        ProgramW6432Dir          String       C:\Program Files
-        ```
-        .EXAMPLE
-        $ozoRegistryKey = (Get-OZORegistryKey -Key "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion")
+        $ozoRegistryKey = Get-OZORegistryKey -Key "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion"
         $ozoRegistryKey.ReturnKeyNameValue("ProgramFilesDir")
-        C:\Program Files
-        $ozoRegistryKey.ReturnKeyNameType("ProgramFilesDIr")
-        String
+        $ozoRegistryKey.ReturnKeyNameType("ProgramFilesDir")
+        These commands get the value (for example, C:\Program Files) and the type (String) of the ProgramFilesDir name.
         .EXAMPLE
-        $ozoRegistryKey = (Get-OZORegistryKey -Key "HKEY_LOCAL_MACHINE\SOFTWARE\One Zero One")
-        If (($ozoRegistryKey.AddKeyName("Version","1.0.0")) -eq $true) {
-            $ozoRegistryKey.ProcessChanges()
-        }
+        $ozoRegistryKey = Get-OZORegistryKey -Key "HKCU:\Software\OZO-Docs-Example"
+        $ozoRegistryKey.AddKeyName("Version","1.0.0")
+        $ozoRegistryKey.ProcessChanges()
+        These commands, run in an elevated session, stage a new name and write it, creating the key if it doesn't exist. Each method returns True on success.
         .EXAMPLE
-        $ozoRegistryKey = (Get-OZORegistryKey -Key "HKEY_LOCAL_MACHINE\SOFTWARE\One Zero One")
-        If (($ozoRegistryKey.UpdateKeyName("Version","2.0.0")) -eq $true) {
-            $ozoRegistryKey.ProcessChanges()
-        }
-        .EXAMPLE
-        $ozoRegistryKey = (Get-OZORegistryKey -Key "HKEY_LOCAL_MACHINE\SOFTWARE\One Zero One")
-        If (($ozoRegistryKey.UpdateName("Version")) -eq $true) {
-            $ozoRegistryKey.ProcessChanges()
-        }
+        $ozoRegistryKey = Get-OZORegistryKey -Key "HKCU:\Software\OZO-Docs-Example"
+        $ozoRegistryKey.UpdateKeyName("Version","2.0.0")
+        $ozoRegistryKey.RemoveKeyName("Acronym")
+        $ozoRegistryKey.ProcessChanges()
+        These commands, run in an elevated session, update one name, remove another and write both changes.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        OZORegistryKey. This function returns an object that represents the registry key.
         .LINK
         https://github.com/onezeroone-dev/OZORegistry-PowerShell-Module/blob/main/Documentation/Get-OZORegistryKey.md
         .NOTES
-        Messages as written to the Windows Event Viewer One Zero One provider when available. Otherwise, messages are written to the Microsoft-Windows-PowerShell provider under event ID 4100.
+        Messages are written to the One Zero One event log provider when it is available; otherwise, they are written to the Microsoft-Windows-PowerShell provider with event ID 4100.
     #>
+
+    # Parameters
     [CmdLetBinding()] Param (
-        [Parameter(Mandatory=$true,HelpMessage="The registry key")][String]$Key,
-        [Parameter(Mandatory=$false,HelpMessage="Display console messages")][Switch]$Display
+        [Parameter(Mandatory=$true,HelpMessage="Specifies the registry key, in the short (HKLM:\...) or long (HKEY_LOCAL_MACHINE\...) format. The key can be an existing key or a new one.")][String]$Key,
+        [Parameter(Mandatory=$false,HelpMessage="Indicates that this function, and the object it returns, write messages and a table of the key's names and values to the console. The console output appears only in user-interactive sessions, and a transcript records it.")][Switch]$Display
     )
-    # Return an OZORegistryKey object
+    # Determine if Display is set
     If ($Display -eq $true ) {
+        # Display is set; return an OZORegistryKey object with console output
         $PSCmdlet.WriteObject(([OZORegistryKey]::new($Key,$true)))
     } Else {
+        # Display is not set; return an OZORegistryKey object without console output
         $PSCmdlet.WriteObject(([OZORegistryKey]::new($Key,$false)))
     }
 }
 
+# Read-OZORegistryKeyNameValue function
 Function Read-OZORegistryKeyNameValue {
     <#
         .SYNOPSIS
-        See description.
+        Gets the value of one name in a registry key.
         .DESCRIPTION
-        A simple function for returning the value for a single registry key name. Returns "Key path is not valid" if the path is not valid, "Key not found" if the path does not exist, "Could not read key names" if the key names could not be read, and "Unhandled data type" if the data cannot be returned.
+        The Read-OZORegistryKeyNameValue function returns the value of one name in a registry key, as the .NET type that matches its registry type. If the value can't be returned, the function returns a status string instead: "Key path is not valid", "Key not found", "Could not read key names" (also returned for a key with no named values), "Name not found in Key" or "Unhandled type". A status string can't be told apart from a value that has the same text.
         .PARAMETER Key
-        The registry key.
+        Specifies the registry key, in the short (HKLM:\...) or long (HKEY_LOCAL_MACHINE\...) format.
         .PARAMETER Name
-        The key name.
+        Specifies the name whose value to get. Names aren't case-sensitive.
         .EXAMPLE
         Read-OZORegistryKeyNameValue -Key "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion" -Name "ProgramFilesDir"
-        C:\Program Files
+        This command gets the value of ProgramFilesDir, for example C:\Program Files.
         .EXAMPLE
-        Read-OZORegistryKeyNameValue -Key "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion" -Name "ProgramFilesDir"
-        C:\Program Files
+        Read-OZORegistryKeyNameValue -Key "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion" -Name "DevicePath"
+        This command gets the value of DevicePath, an ExpandString, without expanding it, for example %SystemRoot%\inf.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.Byte[], System.Int32, System.Int64, System.String or System.String[]. This function returns the value, or a status string.
         .LINK
         https://github.com/onezeroone-dev/OZORegistry-PowerShell-Module/blob/main/Documentation/Read-OZORegistryKeyNameValue.md
         .NOTES
-        Messages as written to the Windows Event Viewer One Zero One provider when available. Otherwise, messages are written to the Microsoft-Windows-PowerShell provider under event ID 4100.
+        Messages are written to the One Zero One event log provider when it is available; otherwise, they are written to the Microsoft-Windows-PowerShell provider with event ID 4100.
     #>
+
     # Parameters
     [CmdletBinding()] Param (
-        [Parameter(Mandatory=$true,HelpMessage="The registry key")][String]$Key,
-        [Parameter(Mandatory=$true,HelpMessage="The key name")][String]$Name
+        [Parameter(Mandatory=$true,HelpMessage="Specifies the registry key, in the short (HKLM:\...) or long (HKEY_LOCAL_MACHINE\...) format.")][String]$Key,
+        [Parameter(Mandatory=$true,HelpMessage="Specifies the name whose value to get. Names aren't case-sensitive.")][String]$Name
     )
-    # Instantiate an OZORegistryKey object and return the value data
+    # Create an OZORegistryKey object and return the value
     return ([OZORegistryKey]::new($Key,$false)).ReturnKeyNameValue($Name)
 }
 
+# Read-OZORegistryKeyNameType function
 Function Read-OZORegistryKeyNameType {
     <#
         .SYNOPSIS
-        See description.
+        Gets the type of one name in a registry key.
         .DESCRIPTION
-        A simple function for returning the _type_ of a single registry key name. Returns "Key path is not valid" if the path is not valid, "Key not found" if the path does not exist, "Could not read key names" if the key names could not be read, and "Unhandled data type" if the data cannot be returned.
+        The Read-OZORegistryKeyNameType function returns the type of one name in a registry key: Binary, Dword, ExpandString, MultString, Qword or String, or Unknown for a kind that .NET can't read, such as REG_LINK. If the type can't be returned, the function returns a status string instead: "Key path is not valid", "Key not found", "Could not read key names" (also returned for a key with no named values) or "Unsupported" (returned when the key doesn't contain the name).
         .PARAMETER Key
-        The registry key.
+        Specifies the registry key, in the short (HKLM:\...) or long (HKEY_LOCAL_MACHINE\...) format.
         .PARAMETER Name
-        The key name.
+        Specifies the name whose type to get. Names aren't case-sensitive.
         .EXAMPLE
         Read-OZORegistryKeyNameType -Key "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion" -Name "ProgramFilesDir"
-        String
+        This command gets the type of ProgramFilesDir, which is String.
         .EXAMPLE
-        Read-OZORegistryKeyNameType -Key "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion" -Name "ProgramFilesDir"
-        String
+        Read-OZORegistryKeyNameType -Key "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion" -Name "DevicePath"
+        This command gets the type of DevicePath, which is ExpandString.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.String. This function returns the type, or a status string.
         .LINK
         https://github.com/onezeroone-dev/OZORegistry-PowerShell-Module/blob/main/Documentation/Read-OZORegistryKeyNameType.md
         .NOTES
-        Messages as written to the Windows Event Viewer One Zero One provider when available. Otherwise, messages are written to the Microsoft-Windows-PowerShell provider under event ID 4100.
+        Messages are written to the One Zero One event log provider when it is available; otherwise, they are written to the Microsoft-Windows-PowerShell provider with event ID 4100.
     #>
+
     # Parameters
     [CmdletBinding()] Param (
-        [Parameter(Mandatory=$true,HelpMessage="The registry key")][String]$Key,
-        [Parameter(Mandatory=$true,HelpMessage="The key name")][String]$Name
+        [Parameter(Mandatory=$true,HelpMessage="Specifies the registry key, in the short (HKLM:\...) or long (HKEY_LOCAL_MACHINE\...) format.")][String]$Key,
+        [Parameter(Mandatory=$true,HelpMessage="Specifies the name whose type to get. Names aren't case-sensitive.")][String]$Name
     )
-    # Instantiate an OZORegistryKey object and return the value type
+    # Create an OZORegistryKey object and return the type
     return ([OZORegistryKey]::new($Key,$false)).ReturnKeyNameType($Name)
 }
 
+# Write-OZORegistryKeyNameValue function
 Function Write-OZORegistryKeyNameValue {
     <#
         .SYNOPSIS
-        See description.
+        Adds or updates one name in a registry key.
         .DESCRIPTION
-        A simple function for adding or updating a single registry key name. If the key + name does not exist, it will be created. If it does exist, it will be updated. Returns True on success and False on failure. Failures are typically due to inadequate permissions or type mismatches.
+        The Write-OZORegistryKeyNameValue function adds a name and its value to a registry key, or updates the value of a name that already exists. If the key doesn't exist, the function creates it; its parent key must already exist. The registry type comes from the .NET type of the value: a String is written as String, or as ExpandString if it contains a % character; an Int32 as Dword; an Int64 as Qword; a String[] as MultString; and a Byte[] as Binary. An update must keep the name's type. The function requires Administrator privileges, even for keys in HKEY_CURRENT_USER. It returns True on success and False on failure, typically because the session isn't elevated or the types don't match.
         .PARAMETER Key
-        The registry key.
+        Specifies the registry key, in the short (HKLM:\...) or long (HKEY_LOCAL_MACHINE\...) format.
         .PARAMETER Name
-        The key name.
+        Specifies the name to add or update. Names aren't case-sensitive.
         .PARAMETER Value
-        The name value.
+        Specifies the value to write. Its .NET type sets the registry type, so cast it when needed, for example [Int64]10 for a Qword or [String[]]@("one","two") for a MultString.
         .PARAMETER Type
-        The type. Valid types are "Binary", "Dword", "ExpandString", "MultString", "Qword", and "String". Defaults to "String".
+        Specifies a registry type: Binary, Dword, ExpandString, MultString (or MultiString), Qword or String. In this version the parameter is accepted but ignored, and the type always comes from the .NET type of Value.
         .EXAMPLE
-        Write-OZORegistryKeyValueData -Key "HKEY_LOCAL_MACHINE\SOFTWARE\One Zero One" -Value "Acronym" -Data "OZO" -Type "String"
+        Write-OZORegistryKeyNameValue -Key "HKCU:\Software\OZO-Docs-Example" -Name "Acronym" -Value "OZO"
+        This command, run in an elevated session, writes the String value OZO to the Acronym name, creating the key if it doesn't exist, and returns True.
+        .EXAMPLE
+        Write-OZORegistryKeyNameValue -Key "HKCU:\Software\OZO-Docs-Example" -Name "Servers" -Value ([String[]]@("one","two"))
+        This command, run in an elevated session, writes a MultString value with two strings.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.Boolean. This function returns True on success and False on failure.
         .LINK
         https://github.com/onezeroone-dev/OZORegistry-PowerShell-Module/blob/main/Documentation/Write-OZORegistryKeyNameValue.md
         .NOTES
-        Requires Administrator privileges. Messages as written to the Windows Event Viewer One Zero One provider when available. Otherwise, messages are written to the Microsoft-Windows-PowerShell provider under event ID 4100.
+        Requires Administrator privileges. Messages are written to the One Zero One event log provider when it is available; otherwise, they are written to the Microsoft-Windows-PowerShell provider with event ID 4100.
     #>
+
     # Parameters
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'Type', Justification = 'Type is accepted but not yet used: the type is inferred from the value, as in 1.0.x. Whether to honour it is an open decision (agents-documentation/DECISIONS.md, D2).')]
     [CmdletBinding()] Param (
-        [Parameter(Mandatory=$true,HelpMessage="The registry key")][String]$Key,
-        [Parameter(Mandatory=$true,HelpMessage="The key name")][String]$Name,
-        [Parameter(Mandatory=$true,HelpMessage="The name value")]$Value,
-        [Parameter(Mandatory=$false,HelpMessage="The type")][ValidateSet("Binary","Dword","ExpandString","MultString","Qword","String")][String]$Type = "String"
+        [Parameter(Mandatory=$true,HelpMessage="Specifies the registry key, in the short (HKLM:\...) or long (HKEY_LOCAL_MACHINE\...) format.")][String]$Key,
+        [Parameter(Mandatory=$true,HelpMessage="Specifies the name to add or update. Names aren't case-sensitive.")][String]$Name,
+        [Parameter(Mandatory=$true,HelpMessage="Specifies the value to write. Its .NET type sets the registry type, so cast it when needed.")]$Value,
+        [Parameter(Mandatory=$false,HelpMessage="Specifies a registry type. In this version the parameter is accepted but ignored, and the type always comes from the .NET type of Value.")][ValidateSet("Binary","Dword","ExpandString","MultString","MultiString","Qword","String")][String]$Type = "String"
     )
-    # Instantiate an OZORegistryKey object and return the result of UpdateKeyValue
+    # Create an OZORegistryKey object
     [PSCustomObject] $ozoRegistryKey = ([OZORegistryKey]::new($Key,$false))
-    # Determine if the name + value can be updated or added
+    # Determine if the name and value can be updated or added
     If ($ozoRegistryKey.UpdateKeyName($Name,$Value) -eq $true) {
-        # Name + value added; return the result of ProcessChanges
+        # Name and value were staged; return the result of ProcessChanges
         return ($ozoRegistryKey.ProcessChanges())
     }
+    # Name and value could not be staged (for example, a type mismatch); return
+    return $false
 }
 
-Export-ModuleMember -Function Convert-OZORegistryString,Get-OZORegistryKey,Read-OZORegistryKeyNameValue,Read-OZORegistryKeyNameType,Write-OZORegistryKeyNameValue
+# ALIASES
+
+# Keep the name that the version 1.0.x manifest advertised working, as an alias
+New-Alias -Name Convert-OZORegistryString -Value Convert-OZORegistryPath
+
+# Export the functions and the alias
+Export-ModuleMember -Function Convert-OZORegistryPath,Get-OZORegistryKey,Read-OZORegistryKeyNameValue,Read-OZORegistryKeyNameType,Write-OZORegistryKeyNameValue -Alias Convert-OZORegistryString

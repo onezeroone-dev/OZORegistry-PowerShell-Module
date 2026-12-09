@@ -1,0 +1,123 @@
+# Decisions
+
+Append-only. Newest at the bottom. To change a decision, add a new entry that
+supersedes the old one, and note that in the old entry.
+
+## D1: Work on branch `development` for onboarding (2026-12-04)
+
+- **Decision:** onboarding work (agent documentation, then review, docs and
+  tests) happens on the `development` branch.
+- **Alternatives:** a dedicated agent branch per milestone.
+- **Why:** decided by the human, 2026-12-04; the consultant checked the
+  branch out before onboarding started.
+- **Revisit if:** a milestone grows large enough to want its own branch.
+
+## D2: Decide `-Type` handling after the characterisation tests (2026-12-07)
+
+- **Decision:** whether `Write-OZORegistryKeyNameValue` honours `-Type` by
+  default or only behind an opt-in switch is decided after Pshelly's
+  characterisation tests and a search of how the OZO scripts call it.
+- **Why:** the human, 2026-12-07. If any caller passes a `-Type` that
+  doesn't match its value, honouring it by default would change what lands
+  in their registry; decide with that evidence in hand.
+
+## D3: Fix the bugs whose fix only turns broken into correct (2026-12-08)
+
+- **Decision:** fix B1, B2, B3, B5, B6, B7, B8, B9, B10, B11, B12, B13,
+  B14 and B16 (list and evidence in KNOWLEDGE.md, "Bugs found in 1.0.1"),
+  and add a data-loss guard: `ProcessChanges()` removes nothing unless the
+  key's names were read. Each fix has a test that fails on 1.0.1 (B10 only
+  in Windows PowerShell 5.1); the suite was committed first, as a
+  characterisation run (commit `1120150`).
+- **Alternatives:** hold every behaviour change for the human.
+- **Why:** consultant-approved under the human's "use good judgement",
+  2026-12-08: each fix changes behaviour only from broken to correct
+  (crashes, wrong results, data loss) that no working caller could depend
+  on. Backwards compatibility kept: every 1.0.x name, parameter, class
+  member, status string and the `MultString` type name still work;
+  `Convert-OZORegistryString` became an alias.
+- **Held for the human (behaviour unchanged, characterised by tests):**
+  `-Type` ignored (D2), untyped arrays written as one REG_SZ string,
+  elevation required for HKCU, "Unsupported" from `ReturnKeyNameType` for a
+  missing name, Error-level log for a key that doesn't exist yet,
+  `SupportsShouldProcess` on `Write-OZORegistryKeyNameValue`.
+- **Revisit if:** a caller turns up that depends on any fixed behaviour.
+
+## D4: Release the fixes as 1.1.0 (2026-12-08)
+
+- **Decision:** version 1.1.0 (minor): backwards-compatible fixes plus the
+  newly exported `Convert-OZORegistryPath`, pipeline input, `MultiString`
+  in `-Type`'s ValidateSet, strict mode, `CompatiblePSEditions`, licence
+  notices (copyright 2025-2026 per the sweep) and the manifest re-encoded
+  as UTF-8 with BOM.
+- **Why:** global release rules (minor for backwards-compatible changes);
+  consultant-approved 2026-12-08.
+
+## D2 note: caller search and recommendation (2026-12-08, Pshelly)
+
+Not a decision; D2 stays open for the human.
+
+- **Search:** every `.ps1`, `.psm1`, `.psd1` and `.md` under
+  `~/Git/Orchestrator` (43 folders) outside this repo: **no code calls any
+  OZORegistry function**; the name appears only in agent and global-project
+  documents. Gallery users can't be searched.
+- **Characterised (tests "Type inference (held ...)"):** `-Type` never
+  changes what's written; the kind comes from the value's .NET type, and a
+  string containing `%` becomes ExpandString.
+- **Recommendation:** honour `-Type` **only when the caller passes it**
+  (`$PSBoundParameters.ContainsKey('Type')`), converting the value to that
+  kind and returning False (with an error logged) when it can't be
+  converted. With no `-Type`, keep today's inference, so callers who never
+  pass it see no change; callers who pass a matching `-Type` see no change
+  either. Only callers who pass a `-Type` that contradicts their value
+  would change, and they get what the help has always promised. An opt-in
+  switch would protect that last group, at the cost of leaving the
+  documented parameter broken by default. Since no in-repo caller exists,
+  I'd take the bound-parameter route in a minor release (1.2.0), with a
+  CHANGELOG line, and fix the untyped-array case (`@('a','b')` written as
+  REG_SZ "a b") the same way: as MultString only when `-Type MultString`
+  is passed.
+
+## D5: Changes after PaulBlart's 1.1.0 review (2026-12-08)
+
+- **Decision:** consultant-approved, still 1.1.0 (unreleased):
+  - L2: `ProcessChanges()` adds, then updates, then removes, and removes
+    nothing if any add or update failed.
+  - I4: every catch logs `$_.Exception.Message` (never a value).
+  - Test guard extended to Rename-, Copy-, Move- and Clear-ItemProperty,
+    Copy-Item and Move-Item, checking every element of Path, LiteralPath
+    and Destination; a sentinel test checks no value reaches the log.
+- Each L2 and I4 change has a test that fails on `665695c`.
+- **Not done:** `New-Item -Path` to `-LiteralPath` (requested for :405).
+  `New-Item` has no `-LiteralPath` in 5.1 or 7 (checked with Get-Command);
+  its `-Path` is already literal for keys with `[ ]` (test "creates a new
+  key whose path contains wildcard characters (B14)").
+- **Held for the human:** M1 (TOCTOU), L1 (value literally named
+  `(default)`), L3 (handle-based writes): one design in
+  [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md).
+  L4 (HKCU elevation): PaulBlart recommends dropping the check for HKCU.
+
+## D6: Fixes from Contesta's audit at 5247644 (2026-12-08)
+
+- **F1 (regression, consultant-approved):** `ProcessChanges()` removes only
+  names that were in the key when it was read (`readNames` snapshot, and
+  only if still present), restoring 1.0.1's behaviour of keeping values
+  another process added after the read.
+- **F2 (consultant-approved):** values whose data .NET can't read
+  (`GetValue` returns `$null`: REG_LINK, REG_RESOURCE_LIST and kinds 9, 10)
+  are listed with type `Unknown` and no value, rather than read as Binary
+  (no bytes are available without P/Invoke, and a Binary label would invite
+  a write that changes the kind) or skipped (skipping makes the name count
+  mismatch, so the whole key would read as "Could not read key names").
+  They are never written; `UpdateKeyName` refuses them; they're removed
+  only when the caller removes the name.
+- **M27 (found by the new test, 5.1 only):** `ReadKey()` treats a `$null`
+  result from `Get-Item -LiteralPath` as a missing key.
+- Each has a test that fails on `5247644` (M27 in 5.1 only).
+- **F3 (consultant-approved, 2026-12-08, after Contesta's rerun at
+  `198ddc0`):** `ProcessChanges()` skips type `Unknown` names in both the
+  new-key and the add loops, so an Unknown-kind value that another process
+  removed (or whose key it deleted) is never re-created as an empty REG_SZ.
+  Two tests fail on `198ddc0`. Tests N03 and N04 kill Contesta's two
+  surviving mutants (`readNames.Clear()` removed; the
+  `-And $valueNames -Contains $Property` guard removed).

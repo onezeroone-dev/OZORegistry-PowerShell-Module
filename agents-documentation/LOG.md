@@ -1,0 +1,30 @@
+# Session log
+
+Newest first. Use 3–6 lines per session.
+
+## 2026-12-08 (night, docs only)
+
+- Agents: consultant
+- `Documentation/Verified-Upgrade.md` updated from the shared copy (`~/Git/Orchestrator/claude/knowledge/verified-module-upgrade-public.md`): it now also pins OZO 1.9.0's unsigned `OZO.psd1` (SHA-256 6E8CCD72...663E). OZO 1.9.1, OZOLogger 1.2.1 and OZOAD 1.1.1 were republished fully signed the same night (OZO-Publish-PowerShell's LOG). Docs only; no test run needed. This repo's next merge-release publishes with OZO-Publish-PowerShell 2.0.0.
+
+## 2026-12-08
+
+- Agents: consultant, Pshelly, Commela, PaulBlart, Lawra, Contesta
+- Pshelly: Pester suite on TestRegistry with guard mocks; 1.1.0 fixes B1-B16
+  (including wildcard data loss, B13), licence notices, UTF-8 manifest.
+- PaulBlart: no critical/high; L2 (add, update, then remove), I4 fixed; M1
+  (TOCTOU), L1, L3, L4 held with a pending-changes plan for the human.
+- Contesta found 1.1.0 had made late-added values deletable (F1, fixed back
+  to 1.0.1's behaviour), Unknown value kinds crashing (F2, fixed) and F3;
+  final run Green and sound, 199 passed in both editions.
+
+## 2026-12-04
+
+- Agents: consultant, Pshelly
+- Onboarding: Pshelly read the module and docs, ran PSScriptAnalyzer (1
+  warning), and probed a throwaway HKCU key in pwsh 7 and 5.1 with fakes:
+  `Convert-OZORegistryPath` not exported, `MultString` rejected, default
+  value plus names throws, `-Type` ignored, lowercase paths fail. No tests.
+- Created `agents-documentation/` and the onboarding plan; added the agent
+  documentation pointer to the repo-root `CLAUDE.md`. No code or project
+  docs changed.
