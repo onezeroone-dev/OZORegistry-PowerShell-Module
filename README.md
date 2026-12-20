@@ -178,4 +178,4 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 
 Special thanks to my employer, [Sonic Healthcare USA](https://sonichealthcareusa.com), who supports the growth of my PowerShell skillset and enables me to contribute portions of my work product to the PowerShell community.
 
-The maintainer wrote versions 1.0.0 and 1.0.1 of this module. Version 1.1.0 was developed with Claude (Anthropic) through Claude Code. The maintainer directed and reviewed that work and remains responsible for the whole module.
+The maintainer wrote versions 1.0.0 and 1.0.1 of this module. Version 1.1.0 and later were developed with Claude (Anthropic) through Claude Code. The maintainer directed and reviewed that work and remains responsible for the whole module.
