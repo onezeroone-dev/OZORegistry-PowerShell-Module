@@ -21,7 +21,7 @@ Write-OZORegistryKeyNameValue
 
 The `Write-OZORegistryKeyNameValue` function adds a name and its value to a registry key, or updates the value of a name that already exists. If the key doesn't exist, the function creates it; the key's parent must already exist. Other names in the key, and its `(default)` value, are left as they are.
 
-**This function requires Administrator privileges, even for keys in `HKEY_CURRENT_USER`.** In a session that isn't elevated, it writes nothing and returns False. Because the session is elevated, check [where your changes go](../README.md#where-your-changes-go): `HKCU:\` is the elevated account's hive, `HKCR:\` usually writes machine-wide, and 32-bit PowerShell writes to `WOW6432Node`.
+**Outside `HKEY_CURRENT_USER`, this function requires Administrator privileges.** For a key in any other hive, in a session that isn't elevated, it writes nothing and returns False. Since version 1.2.0, any session can write to `HKEY_CURRENT_USER`; this check is a convenience, not a security boundary, and the permissions on each key decide what a session can actually write. Check [where your changes go](../README.md#where-your-changes-go): `HKCU:\` is the hive of the account the session runs as (in an elevated session, possibly another account), `HKCR:\` usually writes machine-wide, and 32-bit PowerShell writes to `WOW6432Node`.
 
 The registry type comes from the .NET type of the value, so cast the value when you need a particular type:
 
@@ -48,7 +48,7 @@ Write-OZORegistryKeyNameValue -Key "HKCU:\Software\OZO-Docs-Example" -Name "Acro
 True
 ```
 
-This command, run in an elevated session, writes the String value `OZO` to the `Acronym` name, and creates the `OZO-Docs-Example` key if it doesn't exist.
+This command writes the String value `OZO` to the `Acronym` name, and creates the `OZO-Docs-Example` key if it doesn't exist.
 
 ### Example 2: Write a Dword and a MultString value
 
@@ -62,7 +62,7 @@ True
 True
 ```
 
-These commands, run in an elevated session, write the number 5 as a Dword and two strings as a MultString. The `[String[]]` cast is needed: without it, the array is written as one String.
+These commands write the number 5 as a Dword and two strings as a MultString. The `[String[]]` cast is needed: without it, the array is written as one String.
 
 ### Example 3: Try to change a value's type
 
@@ -198,11 +198,12 @@ This function returns True on success and False on failure.
 ## Notes
 
 - Messages are written to the Windows event log through [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module/blob/main/README.md): to the One Zero One provider when it is available, and otherwise to the Microsoft-Windows-PowerShell provider with event ID 4100.
+- Requires Administrator privileges for keys outside `HKEY_CURRENT_USER`.
+
 ### Known issues
 
 - **`-Type` is ignored.** For example, `-Value "5" -Type Dword` writes the String `5`, and `-Value 5 -Type String` writes a Dword. A String that contains `%` is always written as an ExpandString. Until this changes, cast `Value` to the type you want, as the table in the Description shows.
 - An array that isn't cast to `[String[]]`, such as `@("one","two")`, is written as one String (`one two`), not as a MultString.
-- The function requires Administrator privileges even for keys in `HKEY_CURRENT_USER`, which Windows lets an ordinary user write.
 - When the key doesn't exist yet, the function logs an Error that the key couldn't be read before it creates the key.
 - Writing a value whose name is the literal text `(default)` writes the key's unnamed default value instead.
 

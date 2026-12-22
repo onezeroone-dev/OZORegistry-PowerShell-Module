@@ -44,11 +44,30 @@ Describe "Module files" {
     It "sets strict mode in the .psm1" {
         (Get-Content -LiteralPath $OZOTestPsm1Path -Raw) | Should -Match '(?m)^Set-StrictMode -Version Latest\r?$'
     }
-    It "carries the GPL-2.0-only notice and SPDX identifier at the top of the .psm1" {
+    It "carries the GPL-3.0-only notice and SPDX identifier at the top of the .psm1" {
         $Head = @(Get-Content -LiteralPath $OZOTestPsm1Path -TotalCount 6)
         $Head[0] | Should -Match '^# Copyright \(C\) 2025-\d{4} Andy Lievertz$'
-        ($Head -join "`n") | Should -Match 'version 2 only \(GPL-2\.0-only\)'
-        $Head[5] | Should -BeExactly '# SPDX-License-Identifier: GPL-2.0-only'
+        ($Head -join "`n") | Should -Match 'version 3 only \(GPL-3\.0-only\)'
+        $Head[5] | Should -BeExactly '# SPDX-License-Identifier: GPL-3.0-only'
+    }
+    It "points the .psm1 notice to sections 15 and 16 of the GPL-3.0 and its URL" {
+        $Head = @(Get-Content -LiteralPath $OZOTestPsm1Path -TotalCount 6)
+        $Head[3] | Should -Match 'sections 15 and 16 of the licence'
+        $Head[4] | Should -BeExactly '# https://www.gnu.org/licenses/gpl-3.0.html'
+    }
+    It "has the GPL-3.0 text, unchanged from gnu.org, as the repository LICENSE" {
+        # Compare with LF line endings: the gnu.org text (and the Git blob) is LF, the working tree CRLF
+        $RootLicense = Join-Path -Path $script:RepoRoot -ChildPath "LICENSE"
+        $Text = [System.IO.File]::ReadAllText($RootLicense).Replace("`r`n", "`n")
+        ($Text -split "`n")[1] | Should -Match '^\s+Version 3, 29 June 2007$'
+        $Sha256 = [System.Security.Cryptography.SHA256]::Create()
+        Try {
+            $Hash = -join ($Sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text)) | ForEach-Object { $_.ToString("x2") })
+        } Finally {
+            $Sha256.Dispose()
+        }
+        # SHA-256 of https://www.gnu.org/licenses/gpl-3.0.txt (OZO-OneZeroOne-Release agents-documentation/SOURCES.md)
+        $Hash | Should -BeExactly "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
     }
     It "ships a copy of the repository LICENSE in the module folder" {
         $ModuleLicense = Join-Path -Path (Split-Path -Path $OZOTestPsd1Path -Parent) -ChildPath "LICENSE"
@@ -72,9 +91,9 @@ Describe "Module manifest" {
         $script:Manifest.CompatiblePSEditions | Should -Contain "Desktop"
         $script:Manifest.CompatiblePSEditions | Should -Contain "Core"
     }
-    It "states the copyright holder and GPL-2.0-only" {
+    It "states the copyright holder and GPL-3.0-only" {
         $script:Manifest.Copyright | Should -Match '^Copyright \(C\) 2025-\d{4} Andy Lievertz\.'
-        $script:Manifest.Copyright | Should -Match 'GPL-2\.0-only'
+        $script:Manifest.Copyright | Should -Match 'GPL-3\.0-only'
     }
     It "still requires <Name> <Version> or later" -ForEach @(
         @{ Name = "OZO"; Version = "1.6.0" }
@@ -122,6 +141,7 @@ Describe "Public API (backwards compatibility guard)" {
         @{ Function = "Convert-OZORegistryPath"; Name = "RegistryPath"; Type = "System.String"; Mandatory = $true }
         @{ Function = "Get-OZORegistryKey"; Name = "Key"; Type = "System.String"; Mandatory = $true }
         @{ Function = "Get-OZORegistryKey"; Name = "Display"; Type = "System.Management.Automation.SwitchParameter"; Mandatory = $false }
+        @{ Function = "Get-OZORegistryKey"; Name = "PendingChangesOnly"; Type = "System.Management.Automation.SwitchParameter"; Mandatory = $false }
         @{ Function = "Read-OZORegistryKeyNameValue"; Name = "Key"; Type = "System.String"; Mandatory = $true }
         @{ Function = "Read-OZORegistryKeyNameValue"; Name = "Name"; Type = "System.String"; Mandatory = $true }
         @{ Function = "Read-OZORegistryKeyNameType"; Name = "Key"; Type = "System.String"; Mandatory = $true }
@@ -144,7 +164,7 @@ Describe "Public API (backwards compatibility guard)" {
     }
     It "keeps the public members of OZORegistryKey" {
         $Members = Invoke-OZOInModule -ScriptBlock { [OZORegistryKey].GetMembers() | ForEach-Object { $_.Name } }
-        ForEach ($Member in @("Display", "keyExists", "keyPathValid", "namesRead", "keyPath", "SetDisplay", "DisplayKey", "ReturnKeyNameValue", "ReturnKeyNameType", "AddKeyName", "RemoveKeyName", "UpdateKeyName", "ProcessChanges")) {
+        ForEach ($Member in @("Display", "keyExists", "keyPathValid", "namesRead", "keyPath", "SetDisplay", "DisplayKey", "ReturnKeyNameValue", "ReturnKeyNameType", "AddKeyName", "RemoveKeyName", "UpdateKeyName", "ProcessChanges", "PendingChangesOnly", "SetPendingChangesOnly")) {
             $Members | Should -Contain $Member
         }
     }
@@ -178,7 +198,7 @@ Describe "Help links" {
 }
 
 Describe "Test safety layer coverage" {
-    It "guards every item cmdlet that the module calls, and the module makes no direct .NET registry writes" {
+    It "guards every item cmdlet that the module calls, and makes .NET registry handle calls only in guarded private wrappers" {
         $OZOTestTokens = $null
         $OZOTestErrors = $null
         $ModuleAst = [System.Management.Automation.Language.Parser]::ParseFile($OZOTestPsm1Path, [ref]$OZOTestTokens, [ref]$OZOTestErrors)
@@ -190,8 +210,39 @@ Describe "Test safety layer coverage" {
         ForEach ($Command in $Called) {
             $Guarded | Should -Contain $Command -Because "the module calls $Command"
         }
-        $DotNetWrites = @($ModuleAst.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $Node.Member.Extent.Text -match '^(SetValue|DeleteValue|DeleteSubKey|DeleteSubKeyTree|CreateSubKey|OpenSubKey|SetAccessControl)$' }, $true))
-        $DotNetWrites.Count | Should -Be 0 -Because "the test guard covers only the provider cmdlets; a .NET write path needs its own guard"
+        # The wrappers that the doubles guard: the string constants of the ForEach over $OZOTestWrapper, whose mock calls Assert-OZOTestRegistryHandleTarget
+        $WrapperLoop = @($DoublesAst.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.ForEachStatementAst] -and $Node.Variable.VariablePath.UserPath -eq "OZOTestWrapper" }, $true))
+        $WrapperLoop.Count | Should -Be 1
+        $WrapperLoop[0].Body.Extent.Text | Should -Match 'Assert-OZOTestRegistryHandleTarget'
+        $GuardedWrappers = @($WrapperLoop[0].Condition.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object { $_.Value })
+        # Every .NET member that opens, creates or changes a key or value must be used only inside a guarded wrapper function, never in a class method or another function: any member access naming one (a call, a quoted name such as .'SetValue'(), or a method reference such as .DeleteValue.Invoke()), any member whose name is computed at run time, which this test can't check, and any string constant naming one, quoted or bare (for example .PSObject.Methods['SetValue'].Invoke() or ForEach-Object -MemberName SetValue)
+        $WriteMembers = '^(SetValue|DeleteValue|DeleteSubKey|DeleteSubKeyTree|CreateSubKey|OpenSubKey|OpenBaseKey|OpenRemoteBaseKey|SetAccessControl|Flush)$'
+        $DotNetWrites = @($ModuleAst.FindAll({ Param ($Node) ($Node -is [System.Management.Automation.Language.MemberExpressionAst] -and ($Node.Member -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -or $Node.Member.Value -match $WriteMembers)) -or ($Node -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $Node.Value -match $WriteMembers) }, $true))
+        $DotNetWrites.Count | Should -BeGreaterThan 0
+        ForEach ($Call in $DotNetWrites) {
+            # What the failure message names: the member of a member access, or the string constant itself
+            $Text = $(If ($Call -is [System.Management.Automation.Language.MemberExpressionAst]) { $Call.Member.Extent.Text } Else { $Call.Extent.Text })
+            $Parent = $Call.Parent
+            While ($null -ne $Parent -and $Parent -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $Parent = $Parent.Parent }
+            $Parent | Should -Not -BeNullOrEmpty -Because ("line " + $Call.Extent.StartLineNumber + " uses " + $Text + " outside any function")
+            $Parent.Parent | Should -Not -BeOfType [System.Management.Automation.Language.FunctionMemberAst] -Because ("line " + $Call.Extent.StartLineNumber + " uses " + $Text + " in a class method, where no mock can guard it")
+            $GuardedWrappers | Should -Contain $Parent.Name -Because ("line " + $Call.Extent.StartLineNumber + " uses " + $Text + " in " + $Parent.Name + ", which the test doubles don't guard")
+        }
+        # Every guarded wrapper exists in the module, so a renamed wrapper can't silently lose its guard
+        $ModuleFunctions = @($ModuleAst.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $Node.Parent -isnot [System.Management.Automation.Language.FunctionMemberAst] }, $false) | ForEach-Object { $_.Name })
+        ForEach ($Wrapper in $GuardedWrappers) {
+            $ModuleFunctions | Should -Contain $Wrapper
+        }
+    }
+    It "declares SupportsShouldProcess on every wrapper that creates or changes a key or value" -ForEach @(
+        @{ Wrapper = "New-OZORegistryKeyHandle" }
+        @{ Wrapper = "Set-OZORegistryKeyHandleValue" }
+        @{ Wrapper = "Remove-OZORegistryKeyHandleValue" }
+    ) {
+        $Info = & (Get-Module -Name OZORegistry) { Param ($N) Get-Command -Name $N -CommandType Function } $Wrapper
+        $Info.Parameters.ContainsKey("WhatIf") | Should -BeTrue
+        $Info.Parameters.ContainsKey("Confirm") | Should -BeTrue
+        @((Get-Module -Name OZORegistry).ExportedFunctions.Keys) | Should -Not -Contain $Wrapper
     }
 }
 
@@ -203,9 +254,15 @@ Describe "Test safety layer" {
         $Key = New-OZOTestKey
         Write-OZORegistryKeyNameValue -Key $Key.Long -Name "Canary" -Value "ok" | Should -BeTrue
         Should -Invoke -ModuleName OZORegistry -CommandName New-OZOLogger -Times 1 -Exactly
-        Should -Invoke -ModuleName OZORegistry -CommandName Test-OZOLocalAdministrator -Times 1 -Exactly
+        Should -Invoke -ModuleName OZORegistry -CommandName Get-OZOUserInteractive
         Should -Invoke -ModuleName OZORegistry -CommandName New-ItemProperty -Times 1 -Exactly
         $script:OZOTestLogMessages.Count | Should -BeGreaterThan 0
+    }
+    It "reaches the class methods with the administrator check, for a key outside HKCU" {
+        $script:OZOTestIsAdministrator = $false
+        Write-OZORegistryKeyNameValue -Key ("HKLM:\SOFTWARE\OZORegistryTestNeverCreated" + [Guid]::NewGuid().ToString("N")) -Name "Canary" -Value "no" | Should -BeFalse
+        Should -Invoke -ModuleName OZORegistry -CommandName Test-OZOLocalAdministrator -Times 1 -Exactly
+        Should -Invoke -ModuleName OZORegistry -CommandName New-Item -Times 0 -Exactly
     }
     It "refuses a target outside TestRegistry in any element of a path array, and a call with no target" {
         $Inside = ("Registry::" + (Get-PSDrive -Name TestRegistry).Root + "\K")
@@ -225,6 +282,41 @@ Describe "Test safety layer" {
         # Every mandatory parameter is supplied, so nothing can prompt
         $Splat = @{ LiteralPath = "Registry::HKEY_CURRENT_USER\Software\OZORegistryTestSafetyNeverCreated"; ErrorAction = "Stop" } + $Extra
         { & (Get-Module -Name OZORegistry) { Param ($C, $S) & $C @S } $Command $Splat } | Should -Throw "*Test safety*"
+    }
+    It "reaches the private .NET wrappers with the test doubles, when PendingChangesOnly is on" {
+        $Key = New-OZOTestKey -DoNotCreate
+        $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+        $null = $Object.AddKeyName("Canary", "ok")
+        $Object.ProcessChanges() | Should -BeTrue
+        Should -Invoke -ModuleName OZORegistry -CommandName Open-OZORegistryKeyHandle -Times 1 -Exactly
+        Should -Invoke -ModuleName OZORegistry -CommandName New-OZORegistryKeyHandle -Times 1 -Exactly
+        Should -Invoke -ModuleName OZORegistry -CommandName Set-OZORegistryKeyHandleValue -Times 1 -Exactly
+        Should -Invoke -ModuleName OZORegistry -CommandName New-ItemProperty -Times 0 -Exactly
+    }
+    It "refuses a handle whose key lies outside TestRegistry, even when KeyPath is inside" {
+        $Inside = ("Registry::" + (Get-PSDrive -Name TestRegistry).Root + "\K")
+        $Outside = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Software")
+        Try {
+            { Assert-OZOTestRegistryHandleTarget -BoundParameters @{ KeyPath = $Inside; KeyHandle = $Outside } } | Should -Throw "*refused*"
+            { Assert-OZOTestRegistryHandleTarget -BoundParameters @{ KeyPath = "Registry::HKEY_CURRENT_USER\Software\X" } } | Should -Throw "*refused*"
+            { Assert-OZOTestRegistryHandleTarget -BoundParameters @{ Name = "A" } } | Should -Throw "*refused*"
+            { Assert-OZOTestRegistryHandleTarget -BoundParameters @{ KeyPath = $Inside; KeyHandle = $null } } | Should -Not -Throw
+        } Finally {
+            $Outside.Dispose()
+        }
+    }
+    It "refuses a write outside TestRegistry when PendingChangesOnly is on" {
+        $Outside = ("HKCU:\Software\OZORegistryTestSafety" + [Guid]::NewGuid().ToString("N"))
+        Try {
+            $Object = Get-OZORegistryKey -Key $Outside -PendingChangesOnly
+            $null = $Object.AddKeyName("Canary", "no")
+            $Object.ProcessChanges() | Should -BeFalse
+            Test-Path -LiteralPath $Outside | Should -BeFalse
+            ($script:OZOTestLogMessages -join "`n") | Should -Match 'Failed to open registry key .*Test safety'
+        } Finally {
+            # Remove the key if the guard ever failed
+            If (Test-Path -LiteralPath $Outside) { Microsoft.PowerShell.Management\Remove-Item -LiteralPath $Outside -Recurse -Force }
+        }
     }
     It "refuses a write outside TestRegistry" {
         $Outside = ("HKCU:\Software\OZORegistryTestSafety" + [Guid]::NewGuid().ToString("N"))

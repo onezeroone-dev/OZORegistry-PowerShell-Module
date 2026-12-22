@@ -1,6 +1,8 @@
 # OZORegistry PowerShell Module: onboarding plan (variant 1)
 
-Written by Pshelly, 2026-12-04. Status: selected (the onboarding plan).
+Status: **Done** 2026-12-08. M1 to M5 finished; the pending-changes redesign has its own plan.
+
+Written by Pshelly, 2026-12-04.
 
 OZORegistry is published to the PowerShell Gallery and writes to the
 registry, so two constraints shape everything: **backwards compatibility**

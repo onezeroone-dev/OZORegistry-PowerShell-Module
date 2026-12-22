@@ -22,13 +22,28 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` pending · `[-]` dropped
   help, Documentation pages, README, Verified-Upgrade page; Lawra passed.
 - [x] **M4: Automated test suite** (2026-12-08): 199 Pester tests on
   TestRegistry, guarded; Contesta Green and sound.
-- [ ] **M5: Release 1.1.0**: waits for the human's go-ahead for merge-release.
-- [ ] **M6: Pending-changes redesign (1.2.0)**: M1 remainder, L1, L3; plan
+- [x] **M5: Release 1.1.0** (2026-12-08): merged and released on GitHub;
+  Gallery publish by the human.
+- [~] **M6: Pending-changes redesign (1.2.0)**: M1 remainder, L1, L3; plan
   [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md)
-  proposed, waits for the human.
+  approved by the human 2026-12-21: option (b), conflict check included (D7);
+  way forward A (D8). Built by Pshelly 2026-12-21 (244 tests green in 7 and
+  5.1). Contesta's audit 2026-12-21: Green but hollow in places. The human's
+  answers (D9, D10) and her missing tests built by Pshelly the same day: 277
+  tests green in 7 and 5.1. The `-Confirm` declined-key fix (D10) and
+  Contesta's rerun 2026-12-21: Green and sound; her three missing tests
+  added the same day (285 tests, both editions). Commela's docs and the
+  GPL-3.0-only switch, PaulBlart's and Lawra's reviews, and the review fixes
+  (D11) 2026-12-21: Contesta's final run Green and sound, 301 tests, both
+  editions. Next: merge-release and the Gallery publish.
+- [ ] **M7: 1.3.0 behaviour fixes** (D9): honour `-Type` when passed (D2),
+  "Name not found in Key" from `ReturnKeyNameType`, Information log for a
+  key that doesn't exist yet, `SupportsShouldProcess` on
+  `Write-OZORegistryKeyNameValue`.
 
 ## Plan variants
 
 | Plan file | Status | Notes |
 |---|---|---|
-| `plans/ozoregistry-powershell-module-onboarding-plan-1.md` | Selected | Onboarding plan written by Pshelly, 2026-12-04 |
+| `plans/ozoregistry-powershell-module-onboarding-plan-1.md` | Done 2026-12-08 | Onboarding plan written by Pshelly, 2026-12-04 |
+| `plans/ozoregistry-powershell-module-pending-changes-plan-1.md` | In progress 2026-12-21 | Written by Pshelly, 2026-12-08; option (b), conflict check included (D7); way forward A (D8) |

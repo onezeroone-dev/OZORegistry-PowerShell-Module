@@ -39,11 +39,12 @@ anyone new. Commela builds the credits in the repo's root README from this
 list, so keep it accurate and don't remove past contributors.
 
 - Claude (consultant): onboarding setup and coordination
-- Pshelly: PowerShell expert; onboarding plan, Pester suite, M2 review and the 1.1.0 fixes
-- Commela: comments and documentation; M3 comment, help, README and Documentation pass for 1.1.0
-- PaulBlart: security review of 1.1.0 (2026-12-08)
-- Lawra: licensing and attribution sweep (2026-12-07) and pre-release licence, notices and privacy check of 1.1.0 (2026-12-08)
-- Contesta: test audit of 1.1.0 (2026-12-08)
+- Pshelly: PowerShell expert; onboarding plan, Pester suite, M2 review and the 1.1.0 fixes; 1.2.0 PendingChangesOnly build (2026-12-21, the `-Confirm` declined-key fix and Contesta's missing tests (2026-12-21)
+- Commela: comments and documentation; M3 comment, help, README and Documentation pass for 1.1.0; 1.2.0 docs, the GPL-3.0-only switch and the review-fix docs (2026-12-21)
+- PaulBlart: security review of 1.1.0 (2026-12-08) and of 1.2.0 (2026-12-21)
+- Lawra: licensing and attribution sweep (2026-12-07), pre-release licence, notices and privacy check of 1.1.0 (2026-12-08), and the 1.2.0 licence switch review (2026-12-21)
+- Contesta: test audit of 1.1.0 (2026-12-08) and of 1.2.0 (2026-12-21, three runs)
+- Pshelly (2026-12-21, later): deleted-key re-creation fix, N1 pin, LICENSE tests, the opt-in "/" refusal (L2)
 
 ## Project handoff rules
 

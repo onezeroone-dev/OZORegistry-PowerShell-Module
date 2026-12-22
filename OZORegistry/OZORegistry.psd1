@@ -6,7 +6,7 @@
     # Script module or binary module file associated with this manifest.
     RootModule = 'OZORegistry.psm1'
     # Version number of this module.
-    ModuleVersion = '1.1.0'
+    ModuleVersion = '1.2.0'
     # Supported PSEditions
     CompatiblePSEditions = @('Desktop', 'Core')
     # ID used to uniquely identify this module
@@ -16,7 +16,7 @@
     # Company or vendor of this module
     CompanyName = 'One Zero One'
     # Copyright statement for this module
-    Copyright = 'Copyright (C) 2025-2026 Andy Lievertz. Licensed under the GNU General Public License, version 2 only (GPL-2.0-only).'
+    Copyright = 'Copyright (C) 2025-2026 Andy Lievertz. Licensed under the GNU General Public License, version 3 only (GPL-3.0-only).'
     # Description of the functionality provided by this module
     Description = 'One Zero One registry management functions.'
     # Minimum version of the Windows PowerShell engine required by this module

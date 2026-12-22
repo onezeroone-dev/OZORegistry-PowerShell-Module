@@ -134,11 +134,22 @@ Describe "Write-OZORegistryKeyNameValue" {
         Write-OZORegistryKeyNameValue -Key ("hkcu:" + $Key.Short.Substring(5)) -Name "A" -Value "x" | Should -BeTrue
         Get-OZOTestRaw -Path $Key.Drive -Name "A" | Should -BeExactly "x"
     }
-    It "writes nothing and returns False when the session isn't elevated, even for HKCU (held: unchanged 1.0.x behaviour, open question)" {
+    It "writes to HKCU when the session isn't elevated, to an existing key and a new one (D9, L4)" {
         $script:OZOTestIsAdministrator = $false
         $Key = New-OZOTestKey
-        Write-OZORegistryKeyNameValue -Key $Key.Long -Name "A" -Value "x" | Should -BeFalse
-        @((Get-Item -LiteralPath $Key.Drive).GetValueNames()).Count | Should -Be 0
+        Write-OZORegistryKeyNameValue -Key $Key.Long -Name "A" -Value "x" | Should -BeTrue
+        (Get-Item -LiteralPath $Key.Drive).GetValue("A") | Should -BeExactly "x"
+        $New = New-OZOTestKey -DoNotCreate
+        Write-OZORegistryKeyNameValue -Key $New.Short -Name "A" -Value "y" | Should -BeTrue
+        (Get-Item -LiteralPath $New.Drive).GetValue("A") | Should -BeExactly "y"
+        Should -Invoke -ModuleName OZORegistry -CommandName Test-OZOLocalAdministrator -Times 0 -Exactly
+    }
+    It "writes nothing and returns False outside HKCU when the session isn't elevated" {
+        $script:OZOTestIsAdministrator = $false
+        $Path = ("HKLM:\SOFTWARE\OZORegistryTestNeverCreated" + [Guid]::NewGuid().ToString("N"))
+        Write-OZORegistryKeyNameValue -Key $Path -Name "A" -Value "x" | Should -BeFalse
+        ($script:OZOTestLogMessages -join "`n") | Should -Match 'requires Administrator privileges'
+        Should -Invoke -ModuleName OZORegistry -CommandName New-Item -Times 0 -Exactly
     }
 
     Context "Type inference (held: -Type is ignored, D2 open question)" {

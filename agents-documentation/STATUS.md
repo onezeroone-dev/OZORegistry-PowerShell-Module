@@ -1,61 +1,79 @@
 # Status: resume here
 
-Last handoff: 2026-12-08
+Last handoff: 2026-12-21
 
-OZORegistry **1.1.0** is ready for release on `development`. Pshelly built a
-Pester suite on `TestRegistry:` with guard mocks that refuse any write
-outside it, then fixed B1-B16 under the consultant's broken-to-correct rule
-(D3), including a wildcard data-loss bug (B13). PaulBlart's review (no
-critical or high) led to D5; Contesta's audits found that 1.1.0 itself had
-made values added by other processes deletable (F1, restored to 1.0.1's
-behaviour), that unusual value kinds crashed every function (F2) and F3;
-all fixed (D6). Commela did the comments, help, Documentation pages,
-README and the Verified-Upgrade page; Lawra passed the notices and privacy
-wording. Contesta's final run: **Green and sound**, 199 passed, exit 0, in
-pwsh 7.6.10 and Windows PowerShell 5.1.26100 (mutants in
-[KNOWLEDGE.md](KNOWLEDGE.md)).
+**Released: v1.1.0** (2026-12-08,
+https://github.com/onezeroone-dev/OZORegistry-PowerShell-Module/releases/tag/v1.1.0),
+on the PowerShell Gallery, fully signed and verified (history in
+[LOG.md](LOG.md)).
+
+**1.2.0 is finished and reviewed: ready for `merge-release` and the Gallery
+publish** (PLAN M6). It holds the opt-in `-PendingChangesOnly` path (D7, D8,
+D10), HKCU writes without elevation on both paths (D9), the GPL-3.0-only
+licence (D9), and the 2026-12-21 review fixes (D11): a key deleted by another
+process is refused on every later opt-in call (no re-creation), N1 pinned, a
+"/" in the key path refused on the opt-in path, and docs for every
+user-visible change (help, README, `Documentation/`, CHANGELOG row dated
+2026-Dec-21; `ModuleVersion` 1.2.0).
+
+- **Tests:** Contesta's final run 2026-12-21: **Green and sound, 301 tests,
+  exit 0, in pwsh 7.6.11 and Windows PowerShell 5.1.26100; PSScriptAnalyzer
+  1.25.0: no findings.** Mutants K1-K4 and L2a-L2e all killed (LOG.md).
+- **PaulBlart** (2026-12-21): no critical or high. M1 (caller `-WhatIf`/
+  `-Confirm` don't reach `ProcessChanges()`) and L1 fixed in the docs; L2
+  fixed in code; I1-I6 info (KNOWLEDGE.md).
+- **Lawra** (2026-12-21): licence switch clean; Trademarks line updated.
+  `LicenseUri` stays on `main` (the human, D11).
 
 Test command (repo root, unelevated): `pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1`
-and `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1`.
+and `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1`
+(from Git Bash, prefix `env -u PSModulePath`).
 
 ## Blocker
 
-None. merge-release waits for the human's go-ahead.
+None.
 
 ## Next steps
 
-1. **Ask the human:** "OK to run merge-release for OZORegistry v1.1.0?" and
-   the questions below. If yes, run `merge-release` (check the CHANGELOG
-   1.1.0 date). The human signs (Sectigo) and publishes; 1.1.0 is the first
-   Sectigo-signed version, which the CHANGELOG and Verified-Upgrade page
-   already say.
-2. **Pending-changes redesign (1.2.0)** after the human approves
-   [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md):
-   M1 (ProcessChanges still reverts values other processes changed and
-   re-creates removed values or a deleted key, returning True), L1 (a value
-   literally named `(default)` hits the unnamed default), L3 (one handle).
-   The AST guard-coverage test will go red then by design: the guard needs a
-   .NET wrapper first.
-3. **Screenshot:** `OZORegistryKey.png` doesn't meet Microsoft's conditions
-   (no "Used with permission from Microsoft." caption; shows third-party
-   names). Retake it on the AD lab client
+1. **`merge-release` 1.2.0** (the human agreed 2026-12-21 to publish). Read
+   `~/Git/Orchestrator/claude/knowledge/releases-and-publishing.md` and
+   `powershell-gallery-publishing.md` first. Squash-merge `development` into
+   `main` with a message summarising the CHANGELOG 1.2.0 row; tag `v1.2.0`,
+   release "Version 1.2.0" (public repo); rebuild `development`.
+2. **Publish to the Gallery** with OZO-Publish-PowerShell 2.0.0 or later;
+   the human signs (code-signing certificate `CN=Lievertz Andrew Hubert`).
+   Then verify the Gallery package: version 1.2.0, every file signed, the
+   module's `LICENSE` is GPL-3.0, and `Install-Module` in a clean session.
+3. **1.3.0 (PLAN M7, D9):** `-Type` honoured when passed, "Name not found
+   in Key", Information log for a missing key, `SupportsShouldProcess` on
+   `Write-OZORegistryKeyNameValue`. Also, from the 1.2.0 reviews: a "/" on the
+   default path (reads `X/Y` as one key, `New-Item` writes `X\Y`; the human
+   decides whether to reject it), PaulBlart I5 (once `-Type` is honoured a
+   conversion error echoes the value into the log: log a fixed message), and
+   PaulBlart M1's design idea, a way for a caller's `-WhatIf` to reach
+   `ProcessChanges()` (the human decides). Pshelly, after 1.2.0 ships.
+4. **Recheck `LICENSE` against gnu.org** when it answers (it timed out
+   2026-12-21): `curl -fsSL https://www.gnu.org/licenses/gpl-3.0.txt | sha256sum`
+   must give `3972dc97...b36986`; the test `Tests/Unit/Module.Tests.ps1`
+   pins that hash.
+5. **Screenshot:** `OZORegistryKey.png` doesn't meet Microsoft's conditions;
+   retake on the AD lab client
    (`~/Git/Orchestrator/claude/knowledge/documentation-legal.md`), Commela
    adds the caption.
 
 ## Done but unverified
 
-- The Verified-Upgrade page's procedure was tested by Pshelly on other
-  modules' real Gallery files, not on OZORegistry 1.1.0 (unpublished).
 - Linux and macOS: Core is declared, but the module is Windows-registry only.
+- The `-Confirm` paths are tested with mocked `ShouldProcess` answers and a
+  no-host runspace; Pshelly also drove a real prompt with piped answers on a
+  scratch HKCU key (both editions), but no automated test can.
+- `HKEY_CURRENT_USER\..\HKEY_LOCAL_MACHINE\...`: probed HKCU-to-HKCU only
+  (fails, `..` not resolved); the I1 tests pin the module's side with writes
+  mocked. Not tried: a real `New-Item` towards HKLM, elevated.
+- Registry symbolic links (PaulBlart I4): not probed.
+- The AST coverage test can't see a write-member name built at run time
+  (`"Set$x"`); behavioural guards cover it (KNOWLEDGE.md).
 
 ## Open questions
 
-- Approve the pending-changes plan; option (a) (pending changes only by
-  default, `ProcessChanges($true)` keeps 1.1.0's sync) or (b); include the
-  conflict check?
-- L4: drop the elevation check for HKCU? (PaulBlart: no security loss;
-  elevated HKCU is the elevated account's hive.)
-- D2: honour `-Type` when passed (Pshelly's recommendation)?
-- Keep "Unsupported" from ReturnKeyNameType, or "Name not found in Key"?
-  Drop the Error-level log for a key that doesn't exist yet? SupportsShouldProcess
-  on Write-OZORegistryKeyNameValue?
+- None for 1.2.0. The 1.3.0 questions are in step 3.
