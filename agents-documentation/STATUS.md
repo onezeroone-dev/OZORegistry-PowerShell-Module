@@ -33,7 +33,9 @@ None.
 
 ## Next steps
 
-1. **Pending-changes redesign (1.2.0)** after the human approves
+1. **Pending-changes redesign (1.2.0)**, approved by the human 2026-12-21
+   with option (b) (1.1.0's sync stays the default; pending changes only is
+   the opt-in) and the conflict check (D7); ready for Pshelly to build:
    [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md):
    M1 (ProcessChanges still reverts values other processes changed and
    re-creates removed values or a deleted key, returning True), L1 (a value
@@ -52,9 +54,6 @@ None.
 
 ## Open questions
 
-- Approve the pending-changes plan; option (a) (pending changes only by
-  default, `ProcessChanges($true)` keeps 1.1.0's sync) or (b); include the
-  conflict check?
 - L4: drop the elevation check for HKCU? (PaulBlart: no security loss;
   elevated HKCU is the elevated account's hive.)
 - D2: honour `-Type` when passed (Pshelly's recommendation)?

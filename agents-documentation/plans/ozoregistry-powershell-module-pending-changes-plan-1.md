@@ -1,10 +1,9 @@
 # OZORegistry: apply only pending changes (variant 1)
 
-Status: **Draft** 2026-12-08. Proposed by Pshelly from PaulBlart's 1.1.0 review; waits for the human (PLAN.md M6).
+Status: **Approved** 2026-12-21. The human approved items 1 to 5 with compatibility option (b) and the conflict check (DECISIONS.md D7); not started.
 
-Written by Pshelly, 2026-12-08, from PaulBlart's 1.1.0 review. Status:
-**proposed, awaiting the human's approval.** Covers M1, L1 and L3 together,
-because one design fixes all three. Target: 1.2.0 (minor; see
+Written by Pshelly, 2026-12-08, from PaulBlart's 1.1.0 review. Covers M1, L1
+and L3 together, because one design fixes all three. Target: 1.2.0 (minor; see
 "Compatibility").
 
 ## The problems (all characterised by tests titled "held")
@@ -90,8 +89,11 @@ because one design fixes all three. Target: 1.2.0 (minor; see
   `TestRegistry:`; wrap handle opening in a one-line function so tests can
   mock it, per the "static .NET call" pitfall).
 
-## Decision needed (one approval)
+## Decision (the human, 2026-12-21)
 
-1. Approve the pending-change design (items 1 to 5).
-2. Choose compatibility option (a) or (b).
-3. Include the conflict check (item 4): yes or no.
+1. The pending-change design (items 1 to 5) is approved.
+2. Compatibility option **(b)**: 1.1.0's "make the key match Names" sync
+   stays the default; "pending changes only" is the opt-in. This follows
+   the house backwards-compatibility rule; the cost is that the M1 hazard
+   stays on by default for callers who don't opt in.
+3. The conflict check (item 4) is included.

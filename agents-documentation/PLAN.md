@@ -26,10 +26,11 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` pending · `[-]` dropped
   Gallery publish by the human.
 - [ ] **M6: Pending-changes redesign (1.2.0)**: M1 remainder, L1, L3; plan
   [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md)
-  proposed, waits for the human.
+  approved by the human 2026-12-21: option (b), conflict check included (D7).
 
 ## Plan variants
 
 | Plan file | Status | Notes |
 |---|---|---|
 | `plans/ozoregistry-powershell-module-onboarding-plan-1.md` | Done 2026-12-08 | Onboarding plan written by Pshelly, 2026-12-04 |
+| `plans/ozoregistry-powershell-module-pending-changes-plan-1.md` | Approved 2026-12-21 | Written by Pshelly, 2026-12-08; option (b), conflict check included (D7) |

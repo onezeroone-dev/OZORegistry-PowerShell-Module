@@ -121,3 +121,20 @@ Not a decision; D2 stays open for the human.
   Two tests fail on `198ddc0`. Tests N03 and N04 kill Contesta's two
   surviving mutants (`readNames.Clear()` removed; the
   `-And $valueNames -Contains $Property` guard removed).
+
+## D7: Pending-changes plan approved, option (b) (2026-12-21, the human)
+
+- **Decision:** approve
+  [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md)
+  items 1 to 5, with compatibility option (b) and the conflict check.
+- **Option (b):** `ProcessChanges()` keeps 1.1.0's documented "make the key
+  match Names" sync by default; "apply only pending changes" (with the
+  conflict check) is the opt-in. Pshelly recommended (a); the consultant
+  recommended (b) under the house backwards-compatibility rule (keep default
+  behaviour, new behaviour behind an opt-in), since Gallery callers can't be
+  searched.
+- **Cost, accepted:** the M1 hazard (reverting or re-creating values that
+  another process changed) stays on by default; only callers who opt in are
+  protected. The README should say so and point to the opt-in.
+- **Not decided here:** L4 (HKCU elevation), D2 (`-Type`) and the other open
+  questions in STATUS.md.
