@@ -2,6 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-21 (consultant: merge-release 1.2.0)
+
+- Squash-merged PR #4 into `main` (merge commit `823344c`); released v1.2.0, "Version 1.2.0": https://github.com/onezeroone-dev/OZORegistry-PowerShell-Module/releases/tag/v1.2.0. Tag checked against GitHub's. `development` rebuilt from `main`.
+- Pre-merge: 301 tests passed in pwsh 7 (consultant re-run, matching Contesta's); SECURITY.md, private reporting and immutable releases on. Gallery publish next (the human signs).
+
 ## 2026-12-21 (consultant session: 1.2.0 docs, reviews, review fixes; ready to release)
 
 - Agents: consultant, Commela (twice), Pshelly (three jobs), Contesta (two runs), PaulBlart, Lawra.
