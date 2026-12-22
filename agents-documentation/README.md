@@ -43,7 +43,7 @@ list, so keep it accurate and don't remove past contributors.
 - Commela: comments and documentation; M3 comment, help, README and Documentation pass for 1.1.0
 - PaulBlart: security review of 1.1.0 (2026-12-08)
 - Lawra: licensing and attribution sweep (2026-12-07) and pre-release licence, notices and privacy check of 1.1.0 (2026-12-08)
-- Contesta: test audit of 1.1.0 (2026-12-08)
+- Contesta: test audit of 1.1.0 (2026-12-08) and of 1.2.0 (2026-12-21)
 
 ## Project handoff rules
 

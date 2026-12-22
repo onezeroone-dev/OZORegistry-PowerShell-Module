@@ -2,6 +2,19 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-21 (consultant: Contesta's 1.2.0 audit; the human's answers D9, D10)
+
+- Agents: the consultant, Contesta, Pshelly (her entry below).
+- Contesta at 99660ad: 244 passed in 7 and 5.1, Green but hollow in places. Killed: C1 C2 C3 C5 C8 C10 C11 C12 R6b R7b N2 D1 D2 D3 D4 W2 W4 W5 A1 A2 (AST), A3 `'SetValue'` and A4 `.Invoke` (behavioural only; AST missed them). Survived: C6 empty name, C7 remove failure True, C9 update message, R1/R2 readValues refresh, R3b/R4b readNames upkeep, C4/N4 kind ignored; equivalent or unreachable R5b N1b N3 N5 W3. Pshelly's later tests kill R1 R2 R4a R4b C6 C7 C9 (her entry).
+- Probe P5 (opt-in `-WhatIf` on a missing key cleared the staged change, so a following real run wrote nothing) led the human to D10.
+- The human answered every open question (D9, D10); 1.3.0 items are M7.
+
+## 2026-12-21 (1.2.0: D9 HKCU elevation, D10 -WhatIf and kind, Contesta's tests)
+
+- Agents: Pshelly. HKCU writes no longer need elevation (both paths, every spelling; other hives still do). Opt-in only: `-WhatIf` returns True and keeps the staged changes (wrappers now return whether they wrote; a declined change stays pending), and every conflict-check comparison includes the kind. A change skipped because the key was deleted now says so.
+- Added Contesta's missing tests (T1, T2, C6, C7, C9, cross-mode readNames, P2, P2b, P6, P7) and hardened the AST coverage test (quoted members, `.Invoke`, computed names).
+- 277 tests, exit 0, in pwsh 7.6.11 and 5.1.26100; PSScriptAnalyzer 1.25.0 clean. 16 new tests fail on 99660ad; mutants R1, R2, R4a, R4b, C6, C7, C9, case-sensitive kind, all-hives exemption, declined-as-applied and three AST mutants killed. Uncommitted.
+
 ## 2026-12-21 (1.2.0 build: PendingChangesOnly)
 
 - Agents: Pshelly. The human chose way forward A (D8) after the first run's checkpoint.

@@ -28,7 +28,14 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` pending · `[-]` dropped
   [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md)
   approved by the human 2026-12-21: option (b), conflict check included (D7);
   way forward A (D8). Built by Pshelly 2026-12-21 (244 tests green in 7 and
-  5.1, uncommitted); next Contesta's audit.
+  5.1). Contesta's audit 2026-12-21: Green but hollow in places. The human's
+  answers (D9, D10) and her missing tests built by Pshelly the same day: 277
+  tests green in 7 and 5.1. Next: the `-Confirm` declined-key fix (D10), then
+  Contesta's rerun, Commela, PaulBlart, Lawra, merge-release.
+- [ ] **M7: 1.3.0 behaviour fixes** (D9): honour `-Type` when passed (D2),
+  "Name not found in Key" from `ReturnKeyNameType`, Information log for a
+  key that doesn't exist yet, `SupportsShouldProcess` on
+  `Write-OZORegistryKeyNameValue`.
 
 ## Plan variants
 

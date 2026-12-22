@@ -10,7 +10,7 @@ OZORegistry.
 
 ## Environment and commands
 
-- **Tests:** Pester 5.5+ suite in `Tests/` (244 tests, 2026-12-21). From the
+- **Tests:** Pester 5.5+ suite in `Tests/` (277 tests, 2026-12-21). From the
   repo root, in a session that is **not** elevated (the runner refuses an
   elevated one), run both:
 
@@ -20,10 +20,11 @@ OZORegistry.
   ```
 
   Exit 0 only when the whole run passed; otherwise the failed test,
-  container and block count (at least 1). **Verified** 2026-12-21: 244
+  container and block count (at least 1). **Verified** 2026-12-21: 277
   passed, exit 0, in pwsh 7.6.11 and Windows PowerShell 5.1.26100 (Pester
-  6.2.0; Pshelly, 1.2.0 build, uncommitted).
-  Contesta hasn't audited the suite yet.
+  6.2.0; Pshelly, D9/D10 changes on top of 99660ad, uncommitted).
+  Contesta audited the 1.2.0 build (probes P1-P7, mutants C4, C6, C7, C9,
+  N4, R1, R2); her missing tests are in; a rerun is next.
 - **Static checks:** `Invoke-ScriptAnalyzer -Path . -Recurse -Settings
   .\PSScriptAnalyzerSettings.psd1` (Error and Warning). **Verified**
   2026-12-08, PSScriptAnalyzer 1.25.0: no findings. One Information finding
@@ -75,7 +76,11 @@ Unit tests must never touch the real registry outside Pester's
   real `Name`), then the saved real function runs. The AST coverage test
   allows `SetValue`, `DeleteValue`, `CreateSubKey`, `OpenSubKey`,
   `OpenBaseKey` and the like only inside those wrappers, never in a class
-  method.
+  method. Since D10 it checks every member access, not only calls, by the
+  member's unquoted name, so `.'SetValue'(...)` and `.DeleteValue.Invoke(...)`
+  are caught too, and it refuses any member whose name is computed at run
+  time (`$h.$m(...)`) outside the wrappers. **Verified** by mutants in a
+  class method (all three fail the test).
 - Canaries in `Module.Tests.ps1` ("Test safety layer"): the mocks reach the
   class methods, and a write to an HKCU path outside TestRegistry is refused
   (and cleaned up if the guard ever fails).
@@ -100,8 +105,15 @@ Unit tests must never touch the real registry outside Pester's
   another process added are in `Names` and survive later rounds). After a
   partial failure it keeps `Names`, so pending changes aren't lost.
   **Verified** by tests.
-- `ProcessChanges()` refuses to write unless `Test-OZOLocalAdministrator`
-  is True, even for HKCU (held; open question). **Verified**.
+- `ProcessChanges()` (both paths) writes to HKEY_CURRENT_USER without
+  elevation since 1.2.0 (D9, L4): hidden `CanWrite()` is True for a
+  `keyPath` starting `Registry::HKEY_CURRENT_USER\` (`ValidateKeyPath`
+  stores `HKCU:\`, `hkcu:\` and `HKEY_CURRENT_USER\` in any case in that
+  form; `-match` is case-insensitive) and calls
+  `Test-OZOLocalAdministrator` only for other hives, which still need it.
+  `HKEY_USERS\<own SID>` and HKCR (which can write to HKCU's classes)
+  still need elevation, as D9 says "HKCU only". **Verified** by tests in
+  every spelling, both paths.
 - Status is returned in-band as strings ("Key path is not valid", "Key not
   found", "Could not read key names", "Name not found in Key", "Unhandled
   type", and "Unsupported" from `ReturnKeyNameType` for a missing name),
@@ -125,23 +137,43 @@ Unit tests must never touch the real registry outside Pester's
   each name becomes Add, Update, Remove or None by comparing `Names` with
   `readValues` (value and kind at read, filled by `ReadKeyNames`). None
   (for example added then removed) is dropped without touching the key.
-- **Conflict check** per change, live state through the handle: live equals
-  target, done without writing; live differs from read (value or kind),
-  skipped with a Warning and False; an update that would change the kind,
-  "Type mismatch" as on the default path. A key deleted after the read:
-  nothing added, Warning, False. Skipped changes stay pending (the read
-  state isn't refreshed), so later calls keep returning False; applied
-  changes refresh `readValues`/`readNames` from the live key.
+- **Conflict check** per change, live state through the handle. Every
+  comparison (`StatesEqual`: the None drop, "already done" and the conflict
+  check) compares value **and kind** since D10: REG_SZ "5" where DWORD 5
+  is staged is a conflict, not done; a name removed and added back with
+  the same data as another kind is an Update, so "Type mismatch". Kinds
+  compare case-insensitively (`Dword` = `DWord`). Live equals target, done
+  without writing; live differs from read, skipped with a Warning and
+  False; an update that would change the kind, "Type mismatch" as on the
+  default path. A key deleted after the read: nothing added, Warning,
+  False; an update to it logs "Another process deleted <key> after it was
+  read; skipped the change to <name>", and a removal counts as done
+  (True). Skipped changes stay pending (the read state isn't refreshed),
+  so later calls keep returning False; applied changes refresh
+  `readValues`/`readNames` from the live key (tests T1, T2 and the
+  cross-mode tests pin this).
 - **`-WhatIf`:** a private wrapper called from a class method resolves
   `$WhatIfPreference` exactly as a compiled cmdlet there does: probed in 8
   caller shapes on 7.6.11 and 5.1.26100 (caller's local scope, function or
   other-module function with `-WhatIf`, `using module` instance: neither
   sees it; global, module script scope, a script block run in the module:
   both see it). In tests, mutant C (wrappers ignoring `ShouldProcess`) fails
-  all three opt-in `-WhatIf` tests. Under `-WhatIf`, the opt-in returns True
-  and clears the staged changes (re-read), as the default does for an
-  existing key; for a missing key the default returns False ("Error
-  creating A ... Cannot find path"), the opt-in True. **Verified**.
+  all three opt-in `-WhatIf` tests. Since D10, `Set-`/`Remove-OZORegistryKeyHandleValue`
+  return True when they wrote and False when `ShouldProcess` declined
+  (`-WhatIf`, or a No at a `-Confirm` prompt); `ApplyPendingChange` returns
+  Applied, Declined or Failed. A declined change leaves the object as it
+  was (still pending, read state unchanged) and doesn't make the result
+  False, so under `-WhatIf` the opt-in returns True and keeps every staged
+  change, for existing and missing keys, and a later real run on the same
+  object writes them (it creates a missing key then). The default path
+  still clears them for an existing key and returns False for a missing
+  one ("Error creating A ... Cannot find path"). A test double for these
+  wrappers that returns nothing reads as "declined": pass the real
+  wrapper's output through. **Verified**.
+- **Known edge (not fixed):** a No to "New Item" at a `-Confirm` prompt
+  followed by a Yes to "Set Property" calls `SetValue` on a null handle,
+  which fails ("Failed to add ...", False); nothing is written. **Inferred**
+  from the code; no test (needs an interactive prompt).
 - **Errors:** the wrappers rethrow the .NET base exception, so logs read
   "Failed to add N to P. <.NET message>", not "Exception calling SetValue".
   A missing parent fails with New-Item's text, "The registry key at the
@@ -218,7 +250,6 @@ in pwsh 7, 59 in 5.1. IDs match DECISIONS.md D3 and the test titles.
     -Type Dword` writes REG_SZ "5"; `-Type String` with `5` writes DWORD; a
     string containing `%` becomes ExpandString whatever `-Type` says.
   - An untyped array (`-Value @('a','b')`) is written as REG_SZ "a b".
-  - `ProcessChanges()` requires elevation even for HKCU.
   - `ReturnKeyNameType` / `Read-OZORegistryKeyNameType` return
     "Unsupported" (not "Name not found in Key") for a missing name.
   - An empty key, or one with only `(default)`, reports "Could not read key

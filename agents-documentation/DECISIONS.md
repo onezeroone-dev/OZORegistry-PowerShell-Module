@@ -169,4 +169,61 @@ Not a decision; D2 stays open for the human.
   that doesn't exist yet, where the default returns False (its
   `New-ItemProperty` can't find the key that `-WhatIf` didn't create). A
   change skipped by the conflict check stays pending, so later calls keep
-  returning False until the caller gets the key again.
+  returning False until the caller gets the key again. (Both settled in D9.)
+
+## D9: The human's answers to the open questions (2026-12-21)
+
+- **1.2.0:**
+  - `-PendingChangesOnly` keeps returning True under `-WhatIf` for a key
+    that doesn't exist yet (what a real run would do); the default path
+    stays as it is. Commela notes the difference in the help.
+  - A change skipped by the conflict check stays staged; the help and
+    README say to get the key again after a False, with an example.
+    (Discarding it would let a retry report success with nothing written;
+    re-reading but keeping it would overwrite the other program's change.)
+  - Licence switches to GPL-3.0-only in 1.2.0 (house rule: next release,
+    shared modules first). Commela edits LICENSE, README, headers, `.NOTES`
+    and CHANGELOG; Lawra checks.
+  - L4: drop the elevation check for HKCU only (PaulBlart: no security
+    loss; it also stops over-the-shoulder elevation writing to the wrong
+    profile). Pshelly, with a test; Contesta reruns.
+- **1.3.0 (its own cycle, with a CHANGELOG section on behaviour changes):**
+  - D2: honour `-Type` only when passed, as Pshelly recommended (D2 note),
+    including the untyped-array case.
+  - `ReturnKeyNameType` returns "Name not found in Key" for a missing name
+    (add the missing `Else`, as in `ReturnKeyNameValue`).
+  - A key that doesn't exist yet logs at Information; a key that exists
+    but can't be read stays Error. Pshelly first checks `ReadKey()` can
+    tell them apart on 5.1 and 7.
+  - `Write-OZORegistryKeyNameValue` gains `SupportsShouldProcess`; the
+    function itself asks `ShouldProcess` and skips the write, with a test
+    proving `-WhatIf` writes nothing (1.2.0 probes showed `-WhatIf` doesn't
+    always reach the class's writes).
+- **Why:** the human, 2026-12-21, each on the consultant's recommendation.
+- **Amended by D10** (the `-WhatIf` answer, after Contesta's probe P5).
+
+## D10: `-WhatIf` keeps staged changes; the conflict check compares kind (2026-12-21)
+
+- **Context:** Contesta's 1.2.0 audit (probe P5) found that under
+  `-WhatIf` the opt-in returns True **and clears the staged changes**, so a
+  following real `ProcessChanges()` on the same object returns True and
+  writes nothing. D9's reasoning ("what a real run would do") hadn't
+  accounted for that. The default path already clears them for an existing
+  key (pre-1.2.0 behaviour).
+- **Decision (opt-in path only, in 1.2.0):**
+  - Under `-WhatIf`, `-PendingChangesOnly` still returns True but leaves
+    the object unchanged: staged changes stay, so a later real run writes
+    them. Existing and missing keys alike. The default path is unchanged.
+  - The conflict check's "already done" and `None` comparisons compare the
+    kind as well as the value (Contesta's P1, C4, N4): REG_SZ "5" where
+    DWORD 5 was staged is a conflict (skipped, Warning, False), not done.
+    The default path is unchanged.
+- **Why:** the human, 2026-12-21, on the consultant's recommendation: a
+  dry run mustn't change what the real run does, and a value of the wrong
+  kind can break the program that reads it (as with `-Type`, D2).
+- **Added later the same day (the human, after Pshelly's build):** a No at
+  a `-Confirm` prompt on the opt-in path behaves like `-WhatIf` (staged
+  change kept, True). And a bug to fix in 1.2.0: under `-Confirm`, No to
+  creating a missing key then Yes to a value calls `SetValue` on a null
+  handle ("Failed to add", False, nothing written); skip the value writes
+  when key creation was declined, with a test.
