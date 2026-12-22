@@ -1,6 +1,6 @@
 # OZORegistry: apply only pending changes (variant 1)
 
-Status: **In progress** 2026-12-21. Way forward A (D8); next Contesta's audit.
+Status: **Done** 2026-12-21. Released in v1.2.0 and published to the Gallery. Way forward A (D8).
 
 Written by Pshelly, 2026-12-08, from PaulBlart's 1.1.0 review. Covers M1, L1
 and L3 together, because one design fixes all three. Target: 1.2.0 (minor; see
