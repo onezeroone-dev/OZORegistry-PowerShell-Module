@@ -1,5 +1,7 @@
 # OZORegistry: apply only pending changes (variant 1)
 
+Status: **Draft** 2026-12-08. Proposed by Pshelly from PaulBlart's 1.1.0 review; waits for the human (PLAN.md M6).
+
 Written by Pshelly, 2026-12-08, from PaulBlart's 1.1.0 review. Status:
 **proposed, awaiting the human's approval.** Covers M1, L1 and L3 together,
 because one design fixes all three. Target: 1.2.0 (minor; see
