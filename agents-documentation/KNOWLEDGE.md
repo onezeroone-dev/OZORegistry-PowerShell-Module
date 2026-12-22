@@ -10,7 +10,7 @@ OZORegistry.
 
 ## Environment and commands
 
-- **Tests:** Pester 5.5+ suite in `Tests/` (277 tests, 2026-12-21). From the
+- **Tests:** Pester 5.5+ suite in `Tests/` (285 tests, 2026-12-21). From the
   repo root, in a session that is **not** elevated (the runner refuses an
   elevated one), run both:
 
@@ -20,11 +20,12 @@ OZORegistry.
   ```
 
   Exit 0 only when the whole run passed; otherwise the failed test,
-  container and block count (at least 1). **Verified** 2026-12-21: 277
+  container and block count (at least 1). **Verified** 2026-12-21: 285
   passed, exit 0, in pwsh 7.6.11 and Windows PowerShell 5.1.26100 (Pester
-  6.2.0; Pshelly, D9/D10 changes on top of 99660ad, uncommitted).
-  Contesta audited the 1.2.0 build (probes P1-P7, mutants C4, C6, C7, C9,
-  N4, R1, R2); her missing tests are in; a rerun is next.
+  6.2.0; Pshelly, D10 declined-key fix plus the three tests from Contesta's
+  second audit, on top of 5fc0308, uncommitted). Contesta audited the 1.2.0
+  build twice (Green and sound); the tests for her surviving mutants W1, H1
+  and A5/A6 are in and kill them in both editions.
 - **Static checks:** `Invoke-ScriptAnalyzer -Path . -Recurse -Settings
   .\PSScriptAnalyzerSettings.psd1` (Error and Warning). **Verified**
   2026-12-08, PSScriptAnalyzer 1.25.0: no findings. One Information finding
@@ -80,7 +81,12 @@ Unit tests must never touch the real registry outside Pester's
   member's unquoted name, so `.'SetValue'(...)` and `.DeleteValue.Invoke(...)`
   are caught too, and it refuses any member whose name is computed at run
   time (`$h.$m(...)`) outside the wrappers. **Verified** by mutants in a
-  class method (all three fail the test).
+  class method (all three fail the test). Since 2026-12-21 it also refuses
+  any string constant, quoted or bare, that names one of those members
+  outside the wrappers, so `.PSObject.Methods['SetValue'].Invoke(...)` and
+  `ForEach-Object -MemberName SetValue` are caught (Contesta's A5 and A6;
+  **Verified** on 7 and 5.1). A name built at run time from a string with
+  a variable in it (`"Set$x"`) is still beyond a static check.
 - Canaries in `Module.Tests.ps1` ("Test safety layer"): the mocks reach the
   class methods, and a write to an HKCU path outside TestRegistry is refused
   (and cleaned up if the guard ever fails).
@@ -113,7 +119,8 @@ Unit tests must never touch the real registry outside Pester's
   `Test-OZOLocalAdministrator` only for other hives, which still need it.
   `HKEY_USERS\<own SID>` and HKCR (which can write to HKCU's classes)
   still need elevation, as D9 says "HKCU only". **Verified** by tests in
-  every spelling, both paths.
+  every spelling, both paths; a refusal row for an HKLM key whose path
+  contains `Registry::HKEY_CURRENT_USER\` later on pins the `^` anchor.
 - Status is returned in-band as strings ("Key path is not valid", "Key not
   found", "Could not read key names", "Name not found in Key", "Unhandled
   type", and "Unsupported" from `ReturnKeyNameType` for a missing name),
@@ -170,10 +177,31 @@ Unit tests must never touch the real registry outside Pester's
   one ("Error creating A ... Cannot find path"). A test double for these
   wrappers that returns nothing reads as "declined": pass the real
   wrapper's output through. **Verified**.
-- **Known edge (not fixed):** a No to "New Item" at a `-Confirm` prompt
-  followed by a Yes to "Set Property" calls `SetValue` on a null handle,
-  which fails ("Failed to add ...", False); nothing is written. **Inferred**
-  from the code; no test (needs an interactive prompt).
+- **A declined key declines its values (D10 addendum, fixed 2026-12-21).**
+  When `-WhatIf` or a No to "New Item" at a `-Confirm` prompt stops a
+  missing key being created, `Set-OZORegistryKeyHandleValue` gets no handle:
+  it writes nothing, never asks about the value, and returns False
+  (declined), so the opt-in returns True and keeps every staged change; a
+  later run creates the key and writes them. Under `-WhatIf` it still
+  reports "What if: ... Set Property" for each value. Before the fix, a No
+  then a Yes called `SetValue` on a null handle ("Failed to add ...",
+  False). **Verified** by tests (wrapper answers mocked; a copy of the real
+  wrapper run in a runspace with no host, where any prompt throws) and by a
+  live prompt with piped answers on 7.6.11 and 5.1.26100 (fixed: one prompt,
+  True, nothing written; 5fc0308: two prompts, False). That the `-WhatIf`
+  line still appears is **Verified** in both editions' run output
+  (Contesta) and by a test that runs a copy of the wrapper, taken from the
+  module's AST, in a child process of the same edition and captures its
+  "What if: ... Set Property" line (a runspace with no host drops it).
+- **Testing `-Confirm`:** a real prompt can't run in the suite, so the
+  tests mock each wrapper's answer (Yes runs the real wrapper with
+  `-Confirm:$false`; No returns what the real wrapper returns when declined).
+  To prove a wrapper doesn't ask, run a copy of its definition in a
+  `[PowerShell]::Create()` runspace (no host: a prompt throws "the host
+  program ... does not support user interaction"). Copy the function, never
+  import the module there: in 5.1 that rebinds the module's classes and
+  hides the mocks from every later test (19 Write-OZORegistryKeyNameValue
+  failures seen). **Verified** 2026-12-21 on 7 and 5.1.
 - **Errors:** the wrappers rethrow the .NET base exception, so logs read
   "Failed to add N to P. <.NET message>", not "Exception calling SetValue".
   A missing parent fails with New-Item's text, "The registry key at the

@@ -39,7 +39,7 @@ anyone new. Commela builds the credits in the repo's root README from this
 list, so keep it accurate and don't remove past contributors.
 
 - Claude (consultant): onboarding setup and coordination
-- Pshelly: PowerShell expert; onboarding plan, Pester suite, M2 review and the 1.1.0 fixes; 1.2.0 PendingChangesOnly build (2026-12-21)
+- Pshelly: PowerShell expert; onboarding plan, Pester suite, M2 review and the 1.1.0 fixes; 1.2.0 PendingChangesOnly build (2026-12-21, the `-Confirm` declined-key fix and Contesta's missing tests (2026-12-21)
 - Commela: comments and documentation; M3 comment, help, README and Documentation pass for 1.1.0
 - PaulBlart: security review of 1.1.0 (2026-12-08)
 - Lawra: licensing and attribution sweep (2026-12-07) and pre-release licence, notices and privacy check of 1.1.0 (2026-12-08)

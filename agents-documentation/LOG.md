@@ -2,6 +2,33 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-21 (consultant session: -Confirm fix, audit, missing tests)
+
+- Agents: consultant, Pshelly (twice), Contesta.
+- Pshelly fixed the D10 `-Confirm` declined-key bug in `Set-OZORegistryKeyHandleValue` (null handle: no write, no value prompt, `-WhatIf` still reports, returns False = Declined); 282 tests both editions. Contesta's rerun and audit of v1.1.0..working tree: Green and sound; mutants W1, H1 survived, W5 equivalent. Pshelly added the three missing tests (285).
+- General knowledge to `claude/knowledge/powershell-pitfalls.md` (Pester): class modules imported in a second runspace break 5.1 mocks; a host-less runspace proves "never prompts" and drops What-if lines (capture those in a child process).
+- Line endings of DECISIONS.md and STATUS.md set to CRLF in the working tree (were LF; `.gitattributes` says CRLF).
+
+## 2026-12-21 (Pshelly: the three tests from Contesta's second audit)
+
+- Agents: Pshelly. Tests only, no module change. `OZORegistryKey.Tests.ps1`: a `-WhatIf` test that runs a copy of `Set-OZORegistryKeyHandleValue` (from the module's AST) with a null handle in a child process of the same edition and asserts its "What if: ... Set Property" line and False (kills W1); two refusal rows for `HKLM:\SOFTWARE\Registry::HKEY_CURRENT_USER\x`, both paths (kill H1). `Module.Tests.ps1`: the AST coverage test also refuses string constants naming a write member outside the wrappers (kills A5, A6; no false positives on the current code).
+- Each mutant was a tracked-file copy in scratch, run with the full suite in a child process, in pwsh 7.6.11 and 5.1.26100: baseline 285 passed; W1, A5, A6 1 failure each, H1 2, each only the new test. Repo module untouched (SHA-256 checked).
+- 285 tests, exit 0, in both editions; PSScriptAnalyzer 1.25.0: 0 findings. KNOWLEDGE.md: the `-WhatIf` report for a declined key is now Verified. Uncommitted.
+
+## 2026-12-21 (Contesta: rerun and audit of the whole 1.2.0 change, v1.1.0..working tree)
+
+- Agents: Contesta. On 5fc0308 plus Pshelly's uncommitted D10 declined-key fix, unelevated: 282 passed, exit 0, in pwsh 7.6.11 and 5.1.26100.10248 (Pester 6.2.0); PSScriptAnalyzer 1.25.0: 0 findings. Verdict: **Green and sound**, with three missing tests (below). Working tree restored and checked (SHA-256 and `git diff` identical to Pshelly's).
+- Mutants, each a tracked-file copy in a child process (pwsh 7; W1, W3, H1 also 5.1). Killed: W2 (null-handle branch asks under `-Confirm`), W3 (null-handle branch removed: the old bug), W4 (null branch returns True), D1 (declined clears pending), D2 (declined counted as Failed), D4/D5 (declined Remove/Set wrapper returns True), H2 (`-cmatch`), H3 (HKEY_USERS exempted too), K2 (kind ignored in StatesEqual), K3 (Update kind check removed). A5 (`.PSObject.Methods['SetValue'].Invoke`) and A6 (`ForEach-Object -MemberName SetValue`) in a class method: killed by 16 behavioural tests, but the AST coverage test passes them.
+- Survived: W1 (drop the `-WhatIf` report for a value in a key not created, psm1:1071), in 7 and 5.1, as Pshelly said; H1 (`^` anchor dropped from CanWrite's match, psm1:120), in 7 and 5.1; W5 (psm1:798 `$Declined = $true` removed): equivalent, since each add's wrapper then returns False (declined) anyway.
+- Missing tests, for Pshelly: a child-process test that captures the W1 `What if:` line (probed: distinguishes W1 in 7 and 5.1); a refusal row for a non-HKCU path that contains `Registry::HKEY_CURRENT_USER\` (kills H1); the AST test should also refuse a string constant naming a write member outside the wrappers (kills A5, A6). The `-WhatIf` report itself is now **Verified** in both editions' run output.
+
+## 2026-12-21 (1.2.0: D10 addendum, the -Confirm declined-key fix)
+
+- Agents: Pshelly. Opt-in only: when `-WhatIf` or a No at `-Confirm` stops a missing key being created, `Set-OZORegistryKeyHandleValue` (no handle) writes nothing, never asks about the value and returns False, so the opt-in returns True and keeps the staged changes (before: a No then a Yes called `SetValue` on a null handle, "Failed to add", False). `-WhatIf` still reports each value. Default path untouched.
+- 5 new tests (Context "PendingChangesOnly: -Confirm answers (D10)": No/Yes, No/No, Yes-key/No-to-one-value, and a no-host runspace proving the wrapper never asks under `-Confirm` or `-WhatIf`) plus a `-WhatIf` assertion. At 5fc0308: 2 fail in 7 and 5.1 (No/Yes; no-host `-Confirm`); No/No and Yes/No already behaved and are pinned.
+- 282 tests, exit 0, in pwsh 7.6.11 and 5.1.26100; PSScriptAnalyzer 1.25.0 clean. Live prompt with piped answers, 7 and 5.1: fixed asks once, True; 5fc0308 asks twice, False. Uncommitted.
+- For Commela (adds to the list): on the opt-in path, a No to creating a missing key at a `-Confirm` prompt skips that key's values without asking, returns True and keeps the staged changes, as `-WhatIf` does.
+
 ## 2026-12-21 (consultant: Contesta's 1.2.0 audit; the human's answers D9, D10)
 
 - Agents: the consultant, Contesta, Pshelly (her entry below).

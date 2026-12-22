@@ -794,7 +794,7 @@ Class OZORegistryKey {
                             # Key didn't exist when it was read; try to create it (its parent key must exist, as with New-Item)
                             Try {
                                 $keyHandle = New-OZORegistryKeyHandle -KeyPath $this.keyPath -ErrorAction Stop
-                                # Success; determine if -WhatIf or a No at a -Confirm prompt stopped the key being created (no handle); if so, set declined
+                                # Success; determine if -WhatIf or a No at a -Confirm prompt stopped the key being created (no handle); if so, set declined (with no handle, Set-OZORegistryKeyHandleValue writes nothing and never asks, so each value is declined too)
                                 If ($null -eq $keyHandle) { $Declined = $true }
                             } Catch {
                                 # Failure; log the reason (the exception message, never a value) and set return
@@ -1042,9 +1042,9 @@ Function Set-OZORegistryKeyHandleValue {
         .SYNOPSIS
         Writes a named value, with its kind, through an open registry key handle.
         .DESCRIPTION
-        The Set-OZORegistryKeyHandleValue function calls RegistryKey.SetValue with the exact name, so wildcard characters and a value literally named (default) mean what they say. It refuses the empty name, which is the key's (default) value. It returns True when it wrote the value, and False when -WhatIf or a No at a -Confirm prompt stopped it (it then writes nothing).
+        The Set-OZORegistryKeyHandleValue function calls RegistryKey.SetValue with the exact name, so wildcard characters and a value literally named (default) mean what they say. It refuses the empty name, which is the key's (default) value. It returns True when it wrote the value, and False when -WhatIf or a No at a -Confirm prompt stopped it (it then writes nothing). With no handle, because -WhatIf or a No at a -Confirm prompt stopped the key being created, it writes nothing, never asks, reports the write under -WhatIf, and returns False.
         .PARAMETER KeyHandle
-        Specifies the open, writable key. It can be null only under -WhatIf, when the key wasn't created.
+        Specifies the open, writable key. It is null when -WhatIf or a No at a -Confirm prompt stopped the key being created.
         .PARAMETER KeyPath
         Specifies the key path, in the Registry::HKEY_... form, for the -WhatIf and -Confirm messages.
         .PARAMETER Name
@@ -1065,6 +1065,12 @@ Function Set-OZORegistryKeyHandleValue {
         [Parameter(Mandatory=$true)][AllowNull()][AllowEmptyString()][AllowEmptyCollection()][Object]$Value,
         [Parameter(Mandatory=$true)][ValidateSet("Binary","DWord","ExpandString","MultiString","QWord","String")][String]$Kind
     )
+    # Determine if there is no handle, because -WhatIf or a No at a -Confirm prompt stopped the key being created
+    If ($null -eq $KeyHandle) {
+        # No key to write to; determine if -WhatIf is in effect, and if so report the write it would make (ShouldProcess only reports under -WhatIf); never ask at a -Confirm prompt, because the key was declined; return false, as declined
+        If ([Boolean]$WhatIfPreference -eq $true) { $null = $PSCmdlet.ShouldProcess(("Item: " + ($KeyPath -replace '^Registry::','') + " Property: " + $Name),"Set Property") }
+        return $false
+    }
     # Determine if ShouldProcess confirms writing the value (the same operation and target text as Set-ItemProperty; never the value)
     If ($PSCmdlet.ShouldProcess(("Item: " + ($KeyPath -replace '^Registry::','') + " Property: " + $Name),"Set Property")) {
         # Confirmed; try to write the value

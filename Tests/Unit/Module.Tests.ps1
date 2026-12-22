@@ -196,16 +196,18 @@ Describe "Test safety layer coverage" {
         $WrapperLoop.Count | Should -Be 1
         $WrapperLoop[0].Body.Extent.Text | Should -Match 'Assert-OZOTestRegistryHandleTarget'
         $GuardedWrappers = @($WrapperLoop[0].Condition.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object { $_.Value })
-        # Every .NET member that opens, creates or changes a key or value must be used only inside a guarded wrapper function, never in a class method or another function: any member access naming one (a call, a quoted name such as .'SetValue'(), or a method reference such as .DeleteValue.Invoke()), and any member whose name is computed at run time, which this test can't check
+        # Every .NET member that opens, creates or changes a key or value must be used only inside a guarded wrapper function, never in a class method or another function: any member access naming one (a call, a quoted name such as .'SetValue'(), or a method reference such as .DeleteValue.Invoke()), any member whose name is computed at run time, which this test can't check, and any string constant naming one, quoted or bare (for example .PSObject.Methods['SetValue'].Invoke() or ForEach-Object -MemberName SetValue)
         $WriteMembers = '^(SetValue|DeleteValue|DeleteSubKey|DeleteSubKeyTree|CreateSubKey|OpenSubKey|OpenBaseKey|OpenRemoteBaseKey|SetAccessControl|Flush)$'
-        $DotNetWrites = @($ModuleAst.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.MemberExpressionAst] -and ($Node.Member -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -or $Node.Member.Value -match $WriteMembers) }, $true))
+        $DotNetWrites = @($ModuleAst.FindAll({ Param ($Node) ($Node -is [System.Management.Automation.Language.MemberExpressionAst] -and ($Node.Member -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -or $Node.Member.Value -match $WriteMembers)) -or ($Node -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $Node.Value -match $WriteMembers) }, $true))
         $DotNetWrites.Count | Should -BeGreaterThan 0
         ForEach ($Call in $DotNetWrites) {
+            # What the failure message names: the member of a member access, or the string constant itself
+            $Text = $(If ($Call -is [System.Management.Automation.Language.MemberExpressionAst]) { $Call.Member.Extent.Text } Else { $Call.Extent.Text })
             $Parent = $Call.Parent
             While ($null -ne $Parent -and $Parent -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $Parent = $Parent.Parent }
-            $Parent | Should -Not -BeNullOrEmpty -Because ("line " + $Call.Extent.StartLineNumber + " uses " + $Call.Member.Extent.Text + " outside any function")
-            $Parent.Parent | Should -Not -BeOfType [System.Management.Automation.Language.FunctionMemberAst] -Because ("line " + $Call.Extent.StartLineNumber + " uses " + $Call.Member.Extent.Text + " in a class method, where no mock can guard it")
-            $GuardedWrappers | Should -Contain $Parent.Name -Because ("line " + $Call.Extent.StartLineNumber + " uses " + $Call.Member.Extent.Text + " in " + $Parent.Name + ", which the test doubles don't guard")
+            $Parent | Should -Not -BeNullOrEmpty -Because ("line " + $Call.Extent.StartLineNumber + " uses " + $Text + " outside any function")
+            $Parent.Parent | Should -Not -BeOfType [System.Management.Automation.Language.FunctionMemberAst] -Because ("line " + $Call.Extent.StartLineNumber + " uses " + $Text + " in a class method, where no mock can guard it")
+            $GuardedWrappers | Should -Contain $Parent.Name -Because ("line " + $Call.Extent.StartLineNumber + " uses " + $Text + " in " + $Parent.Name + ", which the test doubles don't guard")
         }
         # Every guarded wrapper exists in the module, so a renamed wrapper can't silently lose its guard
         $ModuleFunctions = @($ModuleAst.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $Node.Parent -isnot [System.Management.Automation.Language.FunctionMemberAst] }, $false) | ForEach-Object { $_.Name })

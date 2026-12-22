@@ -263,6 +263,9 @@ Describe "OZORegistryKey" {
             @{ Path = "HKEY_USERS\.DEFAULT\Software"; Mode = "PendingChangesOnly"; PendingChangesOnly = $true }
             @{ Path = "HKCR:"; Mode = "PendingChangesOnly"; PendingChangesOnly = $true }
             @{ Path = "HKCC:\Software"; Mode = "PendingChangesOnly"; PendingChangesOnly = $true }
+            # A non-HKCU key whose path contains the HKCU prefix later on: the HKCU exemption must match only at the start
+            @{ Path = "HKLM:\SOFTWARE\Registry::HKEY_CURRENT_USER\x"; Mode = "default"; PendingChangesOnly = $false }
+            @{ Path = "HKLM:\SOFTWARE\Registry::HKEY_CURRENT_USER\x"; Mode = "PendingChangesOnly"; PendingChangesOnly = $true }
         ) {
             $script:OZOTestIsAdministrator = $false
             # A key that is never created: the refusal comes first, and the guards and the unelevated runner refuse any write that gets past it
@@ -1486,6 +1489,8 @@ Describe "OZORegistryKey" {
             Test-Path -LiteralPath $Key.Drive | Should -BeFalse
             $Object.keyExists | Should -BeFalse
             Should -Invoke -ModuleName OZORegistry -CommandName New-OZORegistryKeyHandle -Times 1 -Exactly
+            # The value's wrapper was still reached, so -WhatIf reports the value it would write
+            Should -Invoke -ModuleName OZORegistry -CommandName Set-OZORegistryKeyHandleValue -Times 1 -Exactly
             # A real run on the same object creates the key and writes the value
             $Object.ProcessChanges() | Should -BeTrue
             Get-OZOTestRaw -Path $Key.Drive -Name "A" | Should -BeExactly "a"
@@ -1503,6 +1508,109 @@ Describe "OZORegistryKey" {
             $Object.ProcessChanges() | Should -BeFalse
             Get-OZOTestRaw -Path $Key.Drive -Name "A" | Should -BeExactly "theirs"
             ($script:OZOTestLogMessages -join "`n") | Should -Match 'Warning: Another process changed A in '
+        }
+        It "reports the value it would write under -WhatIf when the key wasn't created (no handle), and returns False" {
+            # Run a copy of the real wrapper, taken from the module file's AST, in a child process of the same edition: its host writes the "What if:" line to the redirected output, which a runspace with no host drops; the handle is null, so nothing touches the registry
+            $Key = New-OZOTestKey -DoNotCreate
+            $OZOTestTokens = $null
+            $OZOTestErrors = $null
+            $ModuleAst = [System.Management.Automation.Language.Parser]::ParseFile($OZOTestPsm1Path, [ref]$OZOTestTokens, [ref]$OZOTestErrors)
+            $Definition = @($ModuleAst.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $Node.Name -eq "Set-OZORegistryKeyHandleValue" }, $true))
+            $Definition.Count | Should -Be 1
+            $ChildScript = ($Definition[0].Extent.Text + "`n" + '$OZOTestResult = Set-OZORegistryKeyHandleValue -KeyHandle $null -KeyPath ''Registry::' + $Key.Long.Replace("'", "''") + ''' -Name A -Value a -Kind String -WhatIf' + "`n" + '"OZOTestResult=" + $OZOTestResult.GetType().Name + ":" + $OZOTestResult')
+            $Output = @(& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($ChildScript))) 2>&1 | ForEach-Object { $_.ToString() })
+            $LASTEXITCODE | Should -Be 0
+            $Output | Should -Contain ('What if: Performing the operation "Set Property" on target "Item: ' + $Key.Long + ' Property: A".')
+            $Output | Should -Contain "OZOTestResult=Boolean:False"
+            Test-Path -LiteralPath $Key.Drive | Should -BeFalse
+        }
+    }
+
+    Context "PendingChangesOnly: -Confirm answers (D10)" {
+        # A real prompt can't run in a test, so each wrapper's mock gives the answer: Yes runs the real wrapper with -Confirm:$false (its ShouldProcess then returns True), No returns what the real wrapper returns when its ShouldProcess returns False
+        It "writes nothing, never touches a missing key, returns True and keeps the staged changes after No to creating the key then Yes to its values; a later run writes them" {
+            $Key = New-OZOTestKey -DoNotCreate
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            # Forget the constructor's log (it logs an Error for a key that doesn't exist yet, held for 1.3.0)
+            $script:OZOTestLogMessages.Clear()
+            $null = $Object.AddKeyName("A", "a")
+            $null = $Object.AddKeyName("B", 2)
+            Mock -ModuleName OZORegistry -CommandName New-OZORegistryKeyHandle -MockWith { Assert-OZOTestRegistryHandleTarget -BoundParameters $PesterBoundParameters; return $null }
+            Mock -ModuleName OZORegistry -CommandName Set-OZORegistryKeyHandleValue -MockWith { Assert-OZOTestRegistryHandleTarget -BoundParameters $PesterBoundParameters; & $script:OZOTestRealWrappers["Set-OZORegistryKeyHandleValue"] @PesterBoundParameters -Confirm:$false }
+            $Object.ProcessChanges() | Should -BeTrue
+            Test-Path -LiteralPath $Key.Drive | Should -BeFalse
+            @($script:OZOTestLogMessages | Where-Object { $_ -like "Error:*" -or $_ -like "Warning:*" }) | Should -BeNullOrEmpty
+            $Object.keyExists | Should -BeFalse
+            # Both changes are still staged (ReturnKeyNameValue reports "Key not found" for a key that doesn't exist, so look at Names)
+            ($Object.Names | Where-Object { $_.Name -eq "A" }).Value | Should -BeExactly "a"
+            ($Object.Names | Where-Object { $_.Name -eq "B" }).Value | Should -Be 2
+            @($Object.pendingNames | Sort-Object) | Should -Be @("A", "B")
+            # A later run, answered Yes throughout, creates the key and writes both
+            Mock -ModuleName OZORegistry -CommandName New-OZORegistryKeyHandle -MockWith { Assert-OZOTestRegistryHandleTarget -BoundParameters $PesterBoundParameters; & $script:OZOTestRealWrappers["New-OZORegistryKeyHandle"] @PesterBoundParameters -Confirm:$false }
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestRaw -Path $Key.Drive -Name "A" | Should -BeExactly "a"
+            Get-OZOTestRaw -Path $Key.Drive -Name "B" | Should -Be 2
+            Get-OZOTestKind -Path $Key.Drive -Name "B" | Should -BeExactly "DWord"
+            $Object.keyExists | Should -BeTrue
+        }
+        It "writes nothing, returns True and keeps the staged change after No to creating the key then No to its value" {
+            $Key = New-OZOTestKey -DoNotCreate
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            # Forget the constructor's log (it logs an Error for a key that doesn't exist yet, held for 1.3.0)
+            $script:OZOTestLogMessages.Clear()
+            $null = $Object.AddKeyName("A", "a")
+            Mock -ModuleName OZORegistry -CommandName New-OZORegistryKeyHandle -MockWith { Assert-OZOTestRegistryHandleTarget -BoundParameters $PesterBoundParameters; return $null }
+            Mock -ModuleName OZORegistry -CommandName Set-OZORegistryKeyHandleValue -MockWith { Assert-OZOTestRegistryHandleTarget -BoundParameters $PesterBoundParameters; return $false }
+            $Object.ProcessChanges() | Should -BeTrue
+            Test-Path -LiteralPath $Key.Drive | Should -BeFalse
+            @($script:OZOTestLogMessages | Where-Object { $_ -like "Error:*" -or $_ -like "Warning:*" }) | Should -BeNullOrEmpty
+            ($Object.Names | Where-Object { $_.Name -eq "A" }).Value | Should -BeExactly "a"
+            @($Object.pendingNames) | Should -Be @("A")
+        }
+        It "writes the values answered Yes, keeps the one answered No staged and returns True after Yes to creating the key; a later run writes it" {
+            $Key = New-OZOTestKey -DoNotCreate
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            # Forget the constructor's log (it logs an Error for a key that doesn't exist yet, held for 1.3.0)
+            $script:OZOTestLogMessages.Clear()
+            $null = $Object.AddKeyName("A", "a")
+            $null = $Object.AddKeyName("B", "b")
+            Mock -ModuleName OZORegistry -CommandName New-OZORegistryKeyHandle -MockWith { Assert-OZOTestRegistryHandleTarget -BoundParameters $PesterBoundParameters; & $script:OZOTestRealWrappers["New-OZORegistryKeyHandle"] @PesterBoundParameters -Confirm:$false }
+            Mock -ModuleName OZORegistry -CommandName Set-OZORegistryKeyHandleValue -MockWith {
+                Assert-OZOTestRegistryHandleTarget -BoundParameters $PesterBoundParameters
+                If ($PesterBoundParameters["Name"] -eq "B") { return $false }
+                & $script:OZOTestRealWrappers["Set-OZORegistryKeyHandleValue"] @PesterBoundParameters -Confirm:$false
+            }
+            $Object.ProcessChanges() | Should -BeTrue
+            @(Get-OZOTestValueName -Path $Key.Drive) | Should -Be @("A")
+            @($script:OZOTestLogMessages | Where-Object { $_ -like "Error:*" -or $_ -like "Warning:*" }) | Should -BeNullOrEmpty
+            $Object.keyExists | Should -BeTrue
+            ($Object.Names | Where-Object { $_.Name -eq "B" }).Value | Should -BeExactly "b"
+            @($Object.pendingNames) | Should -Be @("B")
+            # A later run, answered Yes throughout, writes the declined value and doesn't rewrite the other
+            Mock -ModuleName OZORegistry -CommandName Set-OZORegistryKeyHandleValue -MockWith { Assert-OZOTestRegistryHandleTarget -BoundParameters $PesterBoundParameters; & $script:OZOTestRealWrappers["Set-OZORegistryKeyHandleValue"] @PesterBoundParameters -Confirm:$false }
+            $Object.ProcessChanges() | Should -BeTrue
+            @(Get-OZOTestValueName -Path $Key.Drive | Sort-Object) | Should -Be @("A", "B")
+            Get-OZOTestRaw -Path $Key.Drive -Name "B" | Should -BeExactly "b"
+            Should -Invoke -ModuleName OZORegistry -CommandName Set-OZORegistryKeyHandleValue -Times 3 -Exactly
+        }
+        It "never asks about a value, and writes nothing, when the key wasn't created (no handle), under <Switch>" -ForEach @(
+            @{ Switch = "-Confirm"; Splat = @{ Confirm = $true } }
+            @{ Switch = "-WhatIf"; Splat = @{ WhatIf = $true } }
+        ) {
+            # Run a copy of the real wrapper in a runspace with no host, where any prompt throws ("the host program ... does not support user interaction"), so a prompt can't hang the run; copy the function rather than import the module, because Windows PowerShell 5.1 binds class methods to the latest import, which would hide the mocks from later tests
+            $Key = New-OZOTestKey -DoNotCreate
+            $Runspace = [PowerShell]::Create()
+            Try {
+                $null = $Runspace.AddScript(('Param ($KeyPath, $Splat)' + "`n" + 'Function Set-OZORegistryKeyHandleValue {' + "`n" + $script:OZOTestRealWrappers["Set-OZORegistryKeyHandleValue"].Definition + "`n" + '}' + "`n" + 'Set-OZORegistryKeyHandleValue -KeyHandle $null -KeyPath $KeyPath -Name "A" -Value "a" -Kind String @Splat'))
+                $null = $Runspace.AddArgument(("Registry::" + $Key.Long)).AddArgument($Splat)
+                $Result = @($Runspace.Invoke())
+                @($Runspace.Streams.Error | ForEach-Object { $_.ToString() }) | Should -BeNullOrEmpty
+                $Result.Count | Should -Be 1
+                $Result[0] | Should -BeFalse
+            } Finally {
+                $Runspace.Dispose()
+            }
+            Test-Path -LiteralPath $Key.Drive | Should -BeFalse
         }
     }
 }
