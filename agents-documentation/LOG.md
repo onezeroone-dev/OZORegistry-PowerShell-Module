@@ -5,7 +5,7 @@ Newest first. Use 3–6 lines per session.
 ## 2026-12-21 (consultant: merge-release 1.2.0)
 
 - Squash-merged PR #4 into `main` (merge commit `823344c`); released v1.2.0, "Version 1.2.0": https://github.com/onezeroone-dev/OZORegistry-PowerShell-Module/releases/tag/v1.2.0. Tag checked against GitHub's. `development` rebuilt from `main`.
-- Pre-merge: 301 tests passed in pwsh 7 (consultant re-run, matching Contesta's); SECURITY.md, private reporting and immutable releases on. Gallery publish next (the human signs).
+- Pre-merge: 301 tests passed in pwsh 7 (consultant re-run, matching Contesta's); SECURITY.md, private reporting and immutable releases on. The human published to the Gallery (OZO-Publish-PowerShell v2.1.1, JSON `Version` 1.2.0 in `fc6d768`). Verified: `-VerifyOnly` said Verified (17 files; `LICENSE` unsigned, as expected); the Verified-Upgrade step 1 check over `Save-Module` passed every row (OZORegistry 1.2.0, OZO 1.9.1, OZOLogger 1.2.1); the packaged `LICENSE` is byte-identical to the tag and, with LF line endings, hashes to the pinned GPL-3.0 value. `Install-Module` wasn't run (it would install into the human's profile); `Save-Module` covers the same package.
 
 ## 2026-12-21 (consultant session: 1.2.0 docs, reviews, review fixes; ready to release)
 
