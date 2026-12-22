@@ -2,6 +2,13 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-21 (1.2.0 build: PendingChangesOnly)
+
+- Agents: Pshelly. The human chose way forward A (D8) after the first run's checkpoint.
+- Built the opt-in (`-PendingChangesOnly`, one handle, conflict check, L1/L3 fixed there) behind private `SupportsShouldProcess` .NET wrappers; the default `ProcessChanges()` is untouched (only a two-line dispatch at its top).
+- Guard mocks now call the real cmdlets in the module's session state, so `-WhatIf` reaches them (the old guards dropped it); the four wrappers are guarded; the AST coverage test now allows .NET calls only in guarded wrappers.
+- 244 tests, exit 0, in pwsh 7.6.11 and 5.1.26100 (Pester 6.2.0); PSScriptAnalyzer 1.25.0 clean. 43 new tests fail on HEAD; mutants (dispatch removed, guards dropping `-WhatIf`, wrappers ignoring `ShouldProcess`) killed. Uncommitted.
+
 ## 2026-12-19 (README credit: Claude only)
 
 Agents: the consultant, Commela (README edit), Lawra (wording review).

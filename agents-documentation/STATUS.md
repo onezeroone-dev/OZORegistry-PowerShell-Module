@@ -1,6 +1,6 @@
 # Status: resume here
 
-Last handoff: 2026-12-08
+Last handoff: 2026-12-21
 
 **Released: v1.1.0** (2026-12-08, merge `3de0a26`,
 https://github.com/onezeroone-dev/OZORegistry-PowerShell-Module/releases/tag/v1.1.0).
@@ -33,15 +33,23 @@ None.
 
 ## Next steps
 
-1. **Pending-changes redesign (1.2.0)**, approved by the human 2026-12-21
-   with option (b) (1.1.0's sync stays the default; pending changes only is
-   the opt-in) and the conflict check (D7); ready for Pshelly to build:
-   [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md):
-   M1 (ProcessChanges still reverts values other processes changed and
-   re-creates removed values or a deleted key, returning True), L1 (a value
-   literally named `(default)` hits the unnamed default), L3 (one handle).
-   The AST guard-coverage test will go red then by design: the guard needs a
-   .NET wrapper first.
+1. **Pending-changes redesign (1.2.0): built; next Contesta's audit** (focus:
+   the conflict branches in `ApplyPendingChange`, the `None` drop, the
+   `readValues`/`readNames` refresh after a partial failure, and whether the
+   AST coverage test catches a .NET write moved into a class method). Way forward A (D8): the default `ProcessChanges()` is untouched;
+   `Get-OZORegistryKey -PendingChangesOnly` (plus the 3-argument
+   constructor, `PendingChangesOnly` and `SetPendingChangesOnly()`) applies
+   only the pending changes through one handle with the conflict check,
+   fixing M1, L1 and L3 on that path. Pshelly, 2026-12-21: 244 tests, exit
+   0, in pwsh 7.6.11 and Windows PowerShell 5.1.26100; PSScriptAnalyzer
+   clean. Then Commela (help, README, Documentation pages, CHANGELOG row),
+   PaulBlart (the new write path), commit, and merge-release.
+   Plan: [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md).
+   Open for the human (D8): the opt-in returns True under `-WhatIf` for a
+   key that doesn't exist yet (the default returns False); a change skipped
+   by the conflict check stays pending until the caller gets the key again.
+   Licence: global rules switch GPL-2.0-only repos to GPL-3.0-only at their
+   next release; 1.2.0 still says GPL-2.0-only (not decided in this build).
 2. **Screenshot:** `OZORegistryKey.png` doesn't meet Microsoft's conditions
    (no "Used with permission from Microsoft." caption; shows third-party
    names). Retake it on the AD lab client

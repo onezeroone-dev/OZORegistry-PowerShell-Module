@@ -24,13 +24,15 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` pending · `[-]` dropped
   TestRegistry, guarded; Contesta Green and sound.
 - [x] **M5: Release 1.1.0** (2026-12-08): merged and released on GitHub;
   Gallery publish by the human.
-- [ ] **M6: Pending-changes redesign (1.2.0)**: M1 remainder, L1, L3; plan
+- [~] **M6: Pending-changes redesign (1.2.0)**: M1 remainder, L1, L3; plan
   [plans/ozoregistry-powershell-module-pending-changes-plan-1.md](plans/ozoregistry-powershell-module-pending-changes-plan-1.md)
-  approved by the human 2026-12-21: option (b), conflict check included (D7).
+  approved by the human 2026-12-21: option (b), conflict check included (D7);
+  way forward A (D8). Built by Pshelly 2026-12-21 (244 tests green in 7 and
+  5.1, uncommitted); next Contesta's audit.
 
 ## Plan variants
 
 | Plan file | Status | Notes |
 |---|---|---|
 | `plans/ozoregistry-powershell-module-onboarding-plan-1.md` | Done 2026-12-08 | Onboarding plan written by Pshelly, 2026-12-04 |
-| `plans/ozoregistry-powershell-module-pending-changes-plan-1.md` | Approved 2026-12-21 | Written by Pshelly, 2026-12-08; option (b), conflict check included (D7) |
+| `plans/ozoregistry-powershell-module-pending-changes-plan-1.md` | In progress 2026-12-21 | Written by Pshelly, 2026-12-08; option (b), conflict check included (D7); way forward A (D8) |

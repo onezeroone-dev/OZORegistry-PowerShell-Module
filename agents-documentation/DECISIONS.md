@@ -138,3 +138,35 @@ Not a decision; D2 stays open for the human.
   protected. The README should say so and point to the opt-in.
 - **Not decided here:** L4 (HKCU elevation), D2 (`-Type`) and the other open
   questions in STATUS.md.
+
+## D8: Way forward A: the default path stays on the provider cmdlets (2026-12-21, the human)
+
+- **Context:** the first 1.2.0 build run stopped at its checkpoint after
+  probing (pwsh 7.6.11 and Windows PowerShell 5.1.26100): .NET
+  `SetValue`/`DeleteValue`/`CreateSubKey` ignore `-WhatIf`, which the
+  provider cmdlets honour; the error text differs ("Cannot find path ..."
+  versus "Illegal operation attempted on a registry key that has been
+  marked for deletion."); and `CreateSubKey` creates missing parent keys,
+  where `New-Item` fails. Moving the default to a handle would be an
+  observable change.
+- **Decision:** way forward A. The default `ProcessChanges()` is untouched:
+  the provider cmdlets, return values, log lines and errors stay as in
+  1.1.0, and L1 stays on that path. The opt-in is
+  `Get-OZORegistryKey -PendingChangesOnly`, the constructor overload
+  `OZORegistryKey(String, Boolean, Boolean)`, the public property
+  `PendingChangesOnly` and `SetPendingChangesOnly(Boolean)` (it mirrors
+  `SetDisplay`). The pending names are recorded whatever the mode. The
+  opt-in applies only the pending changes through one `RegistryKey` handle
+  with the conflict check (plan items 1 to 5), fixing L1 and L3 there.
+  Every .NET write goes through a private `SupportsShouldProcess` wrapper,
+  which is also the guard mocks' seam; a missing parent key fails as with
+  `New-Item`.
+- **Alternatives:** move the default to the handle too (observable change;
+  rejected under the backwards-compatibility rule).
+- **Built:** Pshelly, 2026-12-21, version 1.2.0 (uncommitted). Details in
+  KNOWLEDGE.md, "PendingChangesOnly (1.2.0)".
+- **Open for the human:** under `-WhatIf`, the opt-in returns True for a key
+  that doesn't exist yet, where the default returns False (its
+  `New-ItemProperty` can't find the key that `-WhatIf` didn't create). A
+  change skipped by the conflict check stays pending, so later calls keep
+  returning False until the caller gets the key again.

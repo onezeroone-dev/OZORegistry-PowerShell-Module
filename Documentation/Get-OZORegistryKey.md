@@ -12,6 +12,7 @@ Gets an object that represents a registry key, for reading and changing its valu
 Get-OZORegistryKey
     [-Key] <String>
     [-Display]
+    [-PendingChangesOnly]
     [<CommonParameters>]
 ```
 
@@ -23,7 +24,7 @@ Before you use `ProcessChanges()`, know these three things:
 
 - **It requires Administrator privileges**, even for keys in `HKEY_CURRENT_USER`. In a session that isn't elevated, it writes nothing and returns False.
 - **It makes the key match the object.** It adds new names, then updates changed values, then removes the named values that you removed with `RemoveKeyName()`. If any add or update fails, it removes nothing. See [OZORegistryKey](OZORegistryKey.md#remarks) for the details.
-- **Changes made by others in the meantime are overwritten.** It writes the object over the key as it is when you call it. If another process changed a value after the object read the key, the old value is put back; if it removed a value, or the whole key, they are re-created; and `ProcessChanges()` still returns True. Values that another process added are kept. Call `ProcessChanges()` soon after you get the object. A fix is planned.
+- **Changes made by others in the meantime are overwritten.** It writes the object over the key as it is when you call it. If another process changed a value after the object read the key, the old value is put back; if it removed a value, or the whole key, they are re-created; and `ProcessChanges()` still returns True. Values that another process added are kept. This is still the default, so existing scripts keep working. To protect other processes' changes, use `Get-OZORegistryKey -PendingChangesOnly` (version 1.2.0 and later), which writes only the changes you made through the object and leaves every other value alone; if another process also changed a name you changed, it skips that change, logs a warning and returns False (see Example 5). Otherwise, call `ProcessChanges()` soon after you get the object.
 - **The `(default)` value is outside the module.** The object never reads, changes or removes a key's `(default)` value. A value whose name is the literal text `(default)` is a known exception; see Known issues.
 
 Writing needs an elevated session, so check [where your changes go](../README.md#where-your-changes-go): `HKCU:\` is the elevated account's hive, `HKCR:\` usually writes machine-wide, and 32-bit PowerShell writes to `WOW6432Node`.
@@ -108,6 +109,21 @@ True
 
 These commands, run in an elevated session after Example 3, change the value of `Version`, remove `Acronym`, and write both changes. To remove the example key afterwards, run `Remove-Item -LiteralPath "HKCU:\Software\OZO-Docs-Example" -Recurse`.
 
+### Example 5: Write only your own changes
+
+```powershell
+$ozoRegistryKey = Get-OZORegistryKey -Key "HKCU:\Software\OZO-Docs-Example" -PendingChangesOnly
+$ozoRegistryKey.UpdateKeyName("Version","3.0.0")
+$ozoRegistryKey.ProcessChanges()
+```
+
+```Output
+True
+True
+```
+
+These commands, run in an elevated session after Example 3, write only the new value of `Version`. Values that another process added, changed or removed in the key since the object read it are left as they are. If that process also changed `Version`, nothing is written for it: `ProcessChanges()` logs a warning and returns False, and you get the key again to start over.
+
 ## Parameters
 
 ### -Display
@@ -160,6 +176,31 @@ Specifies the registry key, in the short (`HKLM:\...`) or long (`HKEY_LOCAL_MACH
 | Value from pipeline by property name: | False |
 | Value from remaining arguments: | False |
 
+### -PendingChangesOnly
+
+Indicates that the object's `ProcessChanges()` method writes only the changes made through its `AddKeyName()`, `UpdateKeyName()` and `RemoveKeyName()` methods, through one registry key handle, and never puts back or removes a value that another process changed, added or removed. Before each change, it checks the name against the key as the object read it: if another process changed that name in the meantime, it skips the change, logs a warning and returns False, and the change stays pending; get the key again to start over. A change that another process already made is treated as done. As without this parameter, it adds, then updates, then removes, and removes nothing if an add or update fails; the key's parent must already exist; and it honours `-WhatIf` as the registry cmdlets do. The object's `PendingChangesOnly` property and `SetPendingChangesOnly()` method show and change the setting. Available in version 1.2.0 and later.
+
+#### Parameter properties
+
+| | |
+|---|---|
+| Type: | SwitchParameter |
+| Default value: | False |
+| Supports wildcards: | False |
+| DontShow: | False |
+
+#### Parameter sets
+
+(All)
+
+| | |
+|---|---|
+| Position: | Named |
+| Mandatory: | False |
+| Value from pipeline: | False |
+| Value from pipeline by property name: | False |
+| Value from remaining arguments: | False |
+
 ### CommonParameters
 
 This function supports the common parameters: -Debug, -ErrorAction, -ErrorVariable, -InformationAction, -InformationVariable, -OutBuffer, -OutVariable, -PipelineVariable, -Verbose, -WarningAction, and -WarningVariable. For more information, see [about_CommonParameters](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_commonparameters).
@@ -185,8 +226,8 @@ This function returns an object that represents the registry key. See the [OZORe
 
 - When the key doesn't exist yet, the function logs an Error that the key couldn't be read, even though creating a new key is a normal use.
 - `ProcessChanges()` requires Administrator privileges even for keys in `HKEY_CURRENT_USER`, which Windows lets an ordinary user write.
-- `ProcessChanges()` puts back values that another process changed or removed after the object read the key (re-creating the key if it was deleted), and still returns True. Values that another process added are kept. A fix is planned.
-- A value whose name is the literal text `(default)` is read like any other, but writing or removing a value with that name acts on the key's unnamed default value instead.
+- By default, `ProcessChanges()` puts back values that another process changed or removed after the object read the key (re-creating the key if it was deleted), and still returns True. Values that another process added are kept. Use `-PendingChangesOnly` to avoid this.
+- By default, a value whose name is the literal text `(default)` is read like any other, but writing or removing a value with that name acts on the key's unnamed default value instead. With `-PendingChangesOnly`, it acts on the value with that name.
 
 ## Related Links
 

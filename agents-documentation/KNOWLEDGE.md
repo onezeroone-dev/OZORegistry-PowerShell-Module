@@ -10,7 +10,7 @@ OZORegistry.
 
 ## Environment and commands
 
-- **Tests:** Pester 5.5+ suite in `Tests/` (199 tests, 2026-12-08). From the
+- **Tests:** Pester 5.5+ suite in `Tests/` (244 tests, 2026-12-21). From the
   repo root, in a session that is **not** elevated (the runner refuses an
   elevated one), run both:
 
@@ -20,8 +20,9 @@ OZORegistry.
   ```
 
   Exit 0 only when the whole run passed; otherwise the failed test,
-  container and block count (at least 1). **Verified** 2026-12-08: 199
-  passed, exit 0, in pwsh 7.6.10 and Windows PowerShell 5.1 (Pester 6.2.0).
+  container and block count (at least 1). **Verified** 2026-12-21: 244
+  passed, exit 0, in pwsh 7.6.11 and Windows PowerShell 5.1.26100 (Pester
+  6.2.0; Pshelly, 1.2.0 build, uncommitted).
   Contesta hasn't audited the suite yet.
 - **Static checks:** `Invoke-ScriptAnalyzer -Path . -Recurse -Settings
   .\PSScriptAnalyzerSettings.psd1` (Error and Warning). **Verified**
@@ -58,6 +59,23 @@ Unit tests must never touch the real registry outside Pester's
   `New-Item`, `New-ItemProperty`, `Set-ItemProperty`, `Remove-ItemProperty`,
   `Set-Item` and `Remove-Item` in a guard that throws for any target outside
   `Registry::<TestRegistry root>\`.
+- Since 1.2.0 the guards call the real cmdlet through
+  `Invoke-OZOTestRealCommand`, which runs it in the module's session state,
+  so it sees the `-WhatIf` the module's code sees (before, the guard mocks
+  dropped it, so a `-WhatIf` test would have really written). It passes the
+  `CmdletInfo`, not the name: inside the module, even
+  `Microsoft.PowerShell.Management\New-Item` reached the mock again and
+  recursed until "call depth overflow" (Pester 6.2.0). **Verified**
+  2026-12-21 on 7 and 5.1 (mutant B: both default-path `-WhatIf` tests fail
+  when the guard calls the cmdlet from the test's scope).
+- The four private .NET wrappers (`Open-OZORegistryKeyHandle`,
+  `New-OZORegistryKeyHandle`, `Set-OZORegistryKeyHandleValue`,
+  `Remove-OZORegistryKeyHandleValue`) are mocked with
+  `Assert-OZOTestRegistryHandleTarget` (checks `KeyPath` and the handle's
+  real `Name`), then the saved real function runs. The AST coverage test
+  allows `SetValue`, `DeleteValue`, `CreateSubKey`, `OpenSubKey`,
+  `OpenBaseKey` and the like only inside those wrappers, never in a class
+  method.
 - Canaries in `Module.Tests.ps1` ("Test safety layer"): the mocks reach the
   class methods, and a write to an HKCU path outside TestRegistry is refused
   (and cleaned up if the guard ever fails).
@@ -94,6 +112,44 @@ Unit tests must never touch the real registry outside Pester's
 - PowerShell class methods do **not** turn non-terminating errors into
   terminating ones: a cmdlet inside a class method's `Try` needs
   `-ErrorAction Stop`. **Verified** 2026-12-08 on 5.1 and 7.
+
+## PendingChangesOnly (1.2.0, D8)
+
+- **Default untouched.** `ProcessChanges()` starts with a two-line dispatch
+  to the hidden `ProcessPendingChanges()` when `PendingChangesOnly` is True;
+  the rest of its body is byte-for-byte 1.1.0. The constructors share a
+  hidden `Initialize()` (the old constructor body, moved). **Verified** by
+  the unchanged suite and `git diff`.
+- **Pending names**, recorded in both modes by `AddKeyName`, `UpdateKeyName`
+  (when it stages) and `RemoveKeyName`: hidden `pendingNames`. At write time
+  each name becomes Add, Update, Remove or None by comparing `Names` with
+  `readValues` (value and kind at read, filled by `ReadKeyNames`). None
+  (for example added then removed) is dropped without touching the key.
+- **Conflict check** per change, live state through the handle: live equals
+  target, done without writing; live differs from read (value or kind),
+  skipped with a Warning and False; an update that would change the kind,
+  "Type mismatch" as on the default path. A key deleted after the read:
+  nothing added, Warning, False. Skipped changes stay pending (the read
+  state isn't refreshed), so later calls keep returning False; applied
+  changes refresh `readValues`/`readNames` from the live key.
+- **`-WhatIf`:** a private wrapper called from a class method resolves
+  `$WhatIfPreference` exactly as a compiled cmdlet there does: probed in 8
+  caller shapes on 7.6.11 and 5.1.26100 (caller's local scope, function or
+  other-module function with `-WhatIf`, `using module` instance: neither
+  sees it; global, module script scope, a script block run in the module:
+  both see it). In tests, mutant C (wrappers ignoring `ShouldProcess`) fails
+  all three opt-in `-WhatIf` tests. Under `-WhatIf`, the opt-in returns True
+  and clears the staged changes (re-read), as the default does for an
+  existing key; for a missing key the default returns False ("Error
+  creating A ... Cannot find path"), the opt-in True. **Verified**.
+- **Errors:** the wrappers rethrow the .NET base exception, so logs read
+  "Failed to add N to P. <.NET message>", not "Exception calling SetValue".
+  A missing parent fails with New-Item's text, "The registry key at the
+  specified path does not exist." (checked: same in 7 and 5.1).
+- **Module logging:** `Set-OZORegistryKeyHandleValue -Value` is bound like
+  `New-ItemProperty -Value` on the default path, so with module logging on,
+  values appear in event 4103 on both paths (Inferred from the
+  powershell-pitfalls entry; not tested here).
 
 ## Bugs found in 1.0.1 and their status
 

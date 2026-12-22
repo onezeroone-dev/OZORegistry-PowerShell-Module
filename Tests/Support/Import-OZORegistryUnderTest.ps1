@@ -7,7 +7,8 @@
     It also sets $OZOTestPsd1Path and $OZOTestPsm1Path, the full paths of the manifest and module file, and defines:
     - New-OZOTestKey, which creates a new, uniquely named key under Pester's TestRegistry: drive and returns its paths in every form the module accepts.
     - Invoke-OZOInModule, which runs a script block inside the module, where its classes are visible.
-    - Assert-OZOTestRegistryTarget, which the write guards in Register-OZORegistryTestDoubles.ps1 use.
+    - Assert-OZOTestRegistryTarget and Assert-OZOTestRegistryHandleTarget, which the write guards in Register-OZORegistryTestDoubles.ps1 use.
+    - Invoke-OZOTestRealCommand, which those guards use to call the real cmdlet in the module's session state.
     .EXAMPLE
     . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Import-OZORegistryUnderTest.ps1")
     Dot-source this script in a BeforeAll block to load the module under test.
@@ -108,4 +109,59 @@ Function Assert-OZOTestRegistryTarget {
             throw ("Test safety: refused a registry write outside TestRegistry: '" + $Target + "'")
         }
     }
+}
+
+Function Assert-OZOTestRegistryHandleTarget {
+    <#
+        .SYNOPSIS
+        Throws unless the KeyPath, and the name of any KeyHandle, given to one of the module's private .NET wrappers lie inside the TestRegistry: drive.
+        .DESCRIPTION
+        KeyPath is in the module's Registry::HKEY_... form. KeyHandle, when not null, is a Microsoft.Win32.RegistryKey whose Name is the HKEY_... path it really writes to, so a handle opened elsewhere is refused even when KeyPath looks right. A call with no KeyPath is refused.
+        .PARAMETER BoundParameters
+        The mocked wrapper's $PesterBoundParameters.
+    #>
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory = $true)][System.Collections.IDictionary]$BoundParameters
+    )
+    # Get the TestRegistry drive's root, in the HKEY_... form
+    $Root = ((Get-PSDrive -Name TestRegistry -ErrorAction Stop).Root + "\")
+    # Determine if there is no KeyPath, or it lies outside TestRegistry
+    $KeyPath = $null
+    If ($BoundParameters.Contains("KeyPath") -eq $true) { $KeyPath = [String]$BoundParameters["KeyPath"] }
+    If ([String]::IsNullOrEmpty($KeyPath) -eq $true -or $KeyPath.StartsWith(("Registry::" + $Root), [StringComparison]::OrdinalIgnoreCase) -eq $false) {
+        throw ("Test safety: refused a registry handle outside TestRegistry: '" + $KeyPath + "'")
+    }
+    # Determine if a handle was given and its real key lies outside TestRegistry
+    If ($BoundParameters.Contains("KeyHandle") -eq $true -and $null -ne $BoundParameters["KeyHandle"]) {
+        $HandleName = [String]$BoundParameters["KeyHandle"].Name
+        If (($HandleName + "\").StartsWith($Root, [StringComparison]::OrdinalIgnoreCase) -eq $false -or $HandleName.Length -le $Root.Length) {
+            throw ("Test safety: refused a registry handle outside TestRegistry: '" + $HandleName + "'")
+        }
+    }
+}
+
+Function Invoke-OZOTestRealCommand {
+    <#
+        .SYNOPSIS
+        Calls a real registry cmdlet from a guard mock, in the OZORegistry module's session state.
+        .DESCRIPTION
+        A mock's body runs in the test file's session state, so a real cmdlet called there doesn't see the $WhatIfPreference or $ConfirmPreference that the module's code sees (for example one set by -WhatIf on a script, or in a script block run inside the module). Called from a script block bound to the module, the cmdlet looks the preferences up exactly as it would without the mock.
+        .PARAMETER Command
+        The module-qualified name of the real cmdlet (so no mock can intercept it).
+        .PARAMETER BoundParameters
+        The mock's $PesterBoundParameters.
+    #>
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory = $true)][String]$Command,
+        [Parameter(Mandatory = $true)][System.Collections.IDictionary]$BoundParameters
+    )
+    # Copy the parameters, so the splat is a plain hashtable
+    $Splat = @{}
+    ForEach ($Key in $BoundParameters.Keys) { $Splat[$Key] = $BoundParameters[$Key] }
+    # Get the real cmdlet itself; inside the module, even its module-qualified name reaches the mock again (Pester 6.2), and recurses until the call depth overflows
+    $Cmdlet = Get-Command -Name $Command -CommandType Cmdlet -ErrorAction Stop
+    # Run the real cmdlet in the module's session state
+    & (Get-Module -Name OZORegistry) { Param ($OZOTestCmdlet, $OZOTestSplat) & $OZOTestCmdlet @OZOTestSplat } $Cmdlet $Splat
 }

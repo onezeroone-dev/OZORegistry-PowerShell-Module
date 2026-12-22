@@ -816,4 +816,422 @@ Describe "OZORegistryKey" {
             Should -Invoke -ModuleName OZORegistry -CommandName Out-Host -Times 0 -Exactly -Scope It
         }
     }
+
+    Context "-WhatIf on the default path (characterisation: 1.1.0 behaviour, pinned)" {
+        It "returns True, writes nothing and clears the staged changes under -WhatIf set in the module's caller" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "a" -Kind String
+            Add-OZOTestValue -Path $Key.Drive -Name "X" -Value "x" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long
+            $null = $Object.UpdateKeyName("A", "changed")
+            $null = $Object.RemoveKeyName("X")
+            $null = $Object.AddKeyName("B", "b")
+            $Result = Invoke-OZOInModule -ScriptBlock { Param ($O) $WhatIfPreference = $true; $O.ProcessChanges() } -ArgumentList $Object 6> $null
+            $Result | Should -BeTrue
+            @(Get-OZOTestValueName -Path $Key.Drive | Sort-Object) | Should -Be @("A", "X")
+            Get-OZOTestRaw -Path $Key.Drive -Name "A" | Should -BeExactly "a"
+            $Object.ReturnKeyNameValue("A") | Should -BeExactly "a"
+            $Object.ReturnKeyNameValue("X") | Should -BeExactly "x"
+            $Object.ReturnKeyNameValue("B") | Should -BeExactly "Name not found in Key"
+            Should -Invoke -ModuleName OZORegistry -CommandName New-ItemProperty -Times 1 -Exactly
+            Should -Invoke -ModuleName OZORegistry -CommandName Set-ItemProperty -Times 1 -Exactly
+            Should -Invoke -ModuleName OZORegistry -CommandName Remove-ItemProperty -Times 1 -Exactly
+        }
+        It "doesn't create a new key under -WhatIf set in the module's script scope, and returns False because the value can't be created in a key that doesn't exist" {
+            $Key = New-OZOTestKey -DoNotCreate
+            $Object = Get-OZORegistryKey -Key $Key.Long
+            $null = $Object.AddKeyName("A", "a")
+            $Result = Invoke-OZOInModule -ScriptBlock { Param ($O) $script:WhatIfPreference = $true; Try { $O.ProcessChanges() } Finally { $script:WhatIfPreference = $false; Remove-Variable -Name WhatIfPreference -Scope Script } } -ArgumentList $Object 6> $null
+            Test-Path -LiteralPath $Key.Drive | Should -BeFalse
+            Should -Invoke -ModuleName OZORegistry -CommandName New-Item -Times 1 -Exactly
+            $Result | Should -BeFalse
+            ($script:OZOTestLogMessages -join "`n") | Should -Match 'Error creating A in .*Cannot find path'
+            $Object.keyExists | Should -BeFalse
+        }
+    }
+
+    Context "PendingChangesOnly: the opt-in API" {
+        It "is off by default, on with -PendingChangesOnly, and changed by SetPendingChangesOnly" {
+            $Key = New-OZOTestKey
+            (Get-OZORegistryKey -Key $Key.Long).PendingChangesOnly | Should -BeFalse
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            $Object.PendingChangesOnly | Should -BeTrue
+            $Object.Display | Should -BeFalse
+            $Object.SetPendingChangesOnly($false)
+            $Object.PendingChangesOnly | Should -BeFalse
+            $Object.SetPendingChangesOnly($true)
+            $Object.PendingChangesOnly | Should -BeTrue
+            (Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly -Display).Display | Should -BeTrue
+        }
+        It "has a constructor overload (String, Boolean, Boolean), and the two-argument constructor stays off" {
+            $Key = New-OZOTestKey
+            $Objects = Invoke-OZOInModule -ScriptBlock { Param ($P) @([OZORegistryKey]::new($P, $false, $true), [OZORegistryKey]::new($P, $false)) } -ArgumentList $Key.Long
+            $Objects[0].PendingChangesOnly | Should -BeTrue
+            $Objects[1].PendingChangesOnly | Should -BeFalse
+        }
+        It "records the pending changes whatever the mode, so turning it on later applies only them" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "mine" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long
+            $null = $Object.AddKeyName("B", "b")
+            Microsoft.PowerShell.Management\Set-ItemProperty -LiteralPath $Key.Drive -Name "A" -Value "theirs"
+            $Object.SetPendingChangesOnly($true)
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestRaw -Path $Key.Drive -Name "A" | Should -BeExactly "theirs"
+            Get-OZOTestRaw -Path $Key.Drive -Name "B" | Should -BeExactly "b"
+        }
+    }
+
+    Context "PendingChangesOnly: other processes' changes (M1)" {
+        It "keeps another process's change to a value it read but didn't change" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "mine" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            Microsoft.PowerShell.Management\Set-ItemProperty -LiteralPath $Key.Drive -Name "A" -Value "theirs"
+            $null = $Object.AddKeyName("B", "b")
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestRaw -Path $Key.Drive -Name "A" | Should -BeExactly "theirs"
+            Get-OZOTestRaw -Path $Key.Drive -Name "B" | Should -BeExactly "b"
+        }
+        It "doesn't re-create a value another process removed" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "a" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            Microsoft.PowerShell.Management\Remove-ItemProperty -LiteralPath $Key.Drive -Name "A"
+            $null = $Object.AddKeyName("B", "b")
+            $Object.ProcessChanges() | Should -BeTrue
+            @(Get-OZOTestValueName -Path $Key.Drive) | Should -Be @("B")
+        }
+        It "keeps a value another process added" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "a" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            Add-OZOTestValue -Path $Key.Drive -Name "Late" -Value "theirs" -Kind String
+            $null = $Object.RemoveKeyName("A")
+            $Object.ProcessChanges() | Should -BeTrue
+            @(Get-OZOTestValueName -Path $Key.Drive) | Should -Be @("Late")
+            Should -Invoke -ModuleName OZORegistry -CommandName Remove-OZORegistryKeyHandleValue -Times 1 -Exactly
+        }
+        It "doesn't re-create a key another process deleted, and returns False with a warning" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "a" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            Microsoft.PowerShell.Management\Remove-Item -LiteralPath $Key.Drive -Recurse
+            $null = $Object.AddKeyName("B", "b")
+            $Object.ProcessChanges() | Should -BeFalse
+            Test-Path -LiteralPath $Key.Drive | Should -BeFalse
+            ($script:OZOTestLogMessages -join "`n") | Should -Match 'Warning: Another process deleted .* after it was read'
+            Should -Invoke -ModuleName OZORegistry -CommandName New-OZORegistryKeyHandle -Times 0 -Exactly
+        }
+        It "skips an update to a value another process changed, warns, returns False and removes nothing" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "a" -Kind String
+            Add-OZOTestValue -Path $Key.Drive -Name "X" -Value "x" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            Microsoft.PowerShell.Management\Set-ItemProperty -LiteralPath $Key.Drive -Name "A" -Value "theirs"
+            $null = $Object.UpdateKeyName("A", "mine")
+            $null = $Object.RemoveKeyName("X")
+            $null = $Object.AddKeyName("B", "b")
+            $Object.ProcessChanges() | Should -BeFalse
+            Get-OZOTestRaw -Path $Key.Drive -Name "A" | Should -BeExactly "theirs"
+            Get-OZOTestRaw -Path $Key.Drive -Name "X" | Should -BeExactly "x"
+            Get-OZOTestRaw -Path $Key.Drive -Name "B" | Should -BeExactly "b"
+            ($script:OZOTestLogMessages -join "`n") | Should -Match 'Warning: Another process changed A in .* after it was read; skipped the change'
+            # The conflicting change stays pending, so a second call still refuses it
+            $Object.ProcessChanges() | Should -BeFalse
+            Get-OZOTestRaw -Path $Key.Drive -Name "A" | Should -BeExactly "theirs"
+        }
+        It "skips removing a value another process changed" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "X" -Value "x" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            Microsoft.PowerShell.Management\Set-ItemProperty -LiteralPath $Key.Drive -Name "X" -Value "theirs"
+            $null = $Object.RemoveKeyName("X")
+            $Object.ProcessChanges() | Should -BeFalse
+            Get-OZOTestRaw -Path $Key.Drive -Name "X" | Should -BeExactly "theirs"
+            Should -Invoke -ModuleName OZORegistry -CommandName Remove-OZORegistryKeyHandleValue -Times 0 -Exactly
+        }
+        It "skips an update to a value whose kind another process changed" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "same" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            Microsoft.PowerShell.Management\Remove-ItemProperty -LiteralPath $Key.Drive -Name "A"
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "same" -Kind ExpandString
+            $null = $Object.UpdateKeyName("A", "mine")
+            $Object.ProcessChanges() | Should -BeFalse
+            Get-OZOTestKind -Path $Key.Drive -Name "A" | Should -BeExactly "ExpandString"
+            Get-OZOTestRaw -Path $Key.Drive -Name "A" | Should -BeExactly "same"
+            ($script:OZOTestLogMessages -join "`n") | Should -Match 'Warning: Another process changed A in '
+        }
+        It "skips adding a name another process added with another value" {
+            $Key = New-OZOTestKey
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            Add-OZOTestValue -Path $Key.Drive -Name "B" -Value "theirs" -Kind String
+            $null = $Object.AddKeyName("B", "mine")
+            $Object.ProcessChanges() | Should -BeFalse
+            Get-OZOTestRaw -Path $Key.Drive -Name "B" | Should -BeExactly "theirs"
+        }
+        It "treats a change that another process already made as done, without writing" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "a" -Kind String
+            Add-OZOTestValue -Path $Key.Drive -Name "X" -Value "x" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            $null = $Object.UpdateKeyName("A", "new")
+            $null = $Object.RemoveKeyName("X")
+            Microsoft.PowerShell.Management\Set-ItemProperty -LiteralPath $Key.Drive -Name "A" -Value "new"
+            Microsoft.PowerShell.Management\Remove-ItemProperty -LiteralPath $Key.Drive -Name "X"
+            $Object.ProcessChanges() | Should -BeTrue
+            @(Get-OZOTestValueName -Path $Key.Drive) | Should -Be @("A")
+            Should -Invoke -ModuleName OZORegistry -CommandName Set-OZORegistryKeyHandleValue -Times 0 -Exactly
+            Should -Invoke -ModuleName OZORegistry -CommandName Remove-OZORegistryKeyHandleValue -Times 0 -Exactly
+            Should -Invoke -ModuleName OZORegistry -CommandName Open-OZORegistryKeyHandle -Times 1 -Exactly
+        }
+        It "doesn't touch a name that was added and then removed, whatever another process did with it" {
+            $Key = New-OZOTestKey
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            $null = $Object.AddKeyName("T", "t")
+            $null = $Object.RemoveKeyName("T")
+            Add-OZOTestValue -Path $Key.Drive -Name "T" -Value "theirs" -Kind String
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestRaw -Path $Key.Drive -Name "T" | Should -BeExactly "theirs"
+            Should -Invoke -ModuleName OZORegistry -CommandName Open-OZORegistryKeyHandle -Times 1 -Exactly
+        }
+        It "checks a later round against what it wrote, not against the first read" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "a" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            $null = $Object.UpdateKeyName("A", "b")
+            $Object.ProcessChanges() | Should -BeTrue
+            $null = $Object.UpdateKeyName("A", "c")
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestRaw -Path $Key.Drive -Name "A" | Should -BeExactly "c"
+            Should -Invoke -ModuleName OZORegistry -CommandName Open-OZORegistryKeyHandle -Times 2 -Exactly
+        }
+    }
+
+    Context "PendingChangesOnly: names and one handle (L1, L3)" {
+        It "<Case> a value literally named (default), never the unnamed default value (L1)" -ForEach @(
+            @{ Case = "adds"; Existing = $false; Change = { Param ($O) $null = $O.AddKeyName("(default)", "new") }; Expected = "new" }
+            @{ Case = "updates"; Existing = $true; Change = { Param ($O) $null = $O.UpdateKeyName("(default)", "new") }; Expected = "new" }
+            @{ Case = "removes"; Existing = $true; Change = { Param ($O) $null = $O.RemoveKeyName("(default)") }; Expected = $null }
+        ) {
+            $Key = New-OZOTestKey
+            Microsoft.PowerShell.Management\Set-Item -LiteralPath $Key.Drive -Value "dv"
+            If ($Existing -eq $true) {
+                $SubKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($Key.Long.Substring("HKEY_CURRENT_USER\".Length), $true)
+                Try { $SubKey.SetValue("(default)", "literal") } Finally { $SubKey.Dispose() }
+            }
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            & $Change $Object
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestRaw -Path $Key.Drive -Name "" | Should -BeExactly "dv"
+            Get-OZOTestRaw -Path $Key.Drive -Name "(default)" | Should -Be $Expected
+        }
+        It "writes adds, updates and removals through one handle, without the provider cmdlets, and closes it (L3)" {
+            $script:OZOTestHandles = [System.Collections.Generic.List[Object]]::new()
+            $script:Order = [System.Collections.Generic.List[String]]::new()
+            Mock -ModuleName OZORegistry -CommandName Open-OZORegistryKeyHandle -MockWith { Assert-OZOTestRegistryHandleTarget -BoundParameters $PesterBoundParameters; $H = & $script:OZOTestRealWrappers["Open-OZORegistryKeyHandle"] @PesterBoundParameters; $script:OZOTestHandles.Add($H); $H }
+            Mock -ModuleName OZORegistry -CommandName Set-OZORegistryKeyHandleValue -MockWith { $script:Order.Add($PesterBoundParameters.Name); Assert-OZOTestRegistryHandleTarget -BoundParameters $PesterBoundParameters; & $script:OZOTestRealWrappers["Set-OZORegistryKeyHandleValue"] @PesterBoundParameters }
+            Mock -ModuleName OZORegistry -CommandName Remove-OZORegistryKeyHandleValue -MockWith { $script:Order.Add($PesterBoundParameters.Name); Assert-OZOTestRegistryHandleTarget -BoundParameters $PesterBoundParameters; & $script:OZOTestRealWrappers["Remove-OZORegistryKeyHandleValue"] @PesterBoundParameters }
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "U" -Value "u" -Kind String
+            Add-OZOTestValue -Path $Key.Drive -Name "X" -Value "x" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            $null = $Object.RemoveKeyName("X")
+            $null = $Object.UpdateKeyName("U", "changed")
+            $null = $Object.AddKeyName("Y", "y")
+            $Object.ProcessChanges() | Should -BeTrue
+            @($script:Order) | Should -Be @("Y", "U", "X")
+            @(Get-OZOTestValueName -Path $Key.Drive | Sort-Object) | Should -Be @("U", "Y")
+            Should -Invoke -ModuleName OZORegistry -CommandName Open-OZORegistryKeyHandle -Times 1 -Exactly
+            Should -Invoke -ModuleName OZORegistry -CommandName New-ItemProperty -Times 0 -Exactly
+            Should -Invoke -ModuleName OZORegistry -CommandName Set-ItemProperty -Times 0 -Exactly
+            Should -Invoke -ModuleName OZORegistry -CommandName Remove-ItemProperty -Times 0 -Exactly
+            $script:OZOTestHandles.Count | Should -Be 1
+            { $script:OZOTestHandles[0].GetValueNames() } | Should -Throw
+        }
+        It "closes the handle when a write fails, and removes nothing (L2)" {
+            $script:OZOTestHandles = [System.Collections.Generic.List[Object]]::new()
+            Mock -ModuleName OZORegistry -CommandName Open-OZORegistryKeyHandle -MockWith { Assert-OZOTestRegistryHandleTarget -BoundParameters $PesterBoundParameters; $H = & $script:OZOTestRealWrappers["Open-OZORegistryKeyHandle"] @PesterBoundParameters; $script:OZOTestHandles.Add($H); $H }
+            Mock -ModuleName OZORegistry -CommandName Set-OZORegistryKeyHandleValue -MockWith { throw "Injected write failure 5d1e" }
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "X" -Value "x" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            $null = $Object.RemoveKeyName("X")
+            $null = $Object.AddKeyName("Y", "y")
+            $Object.ProcessChanges() | Should -BeFalse
+            Get-OZOTestRaw -Path $Key.Drive -Name "X" | Should -BeExactly "x"
+            @($script:OZOTestLogMessages | Where-Object { $_ -like "Error: Failed to add Y to *Injected write failure 5d1e*" }).Count | Should -Be 1
+            { $script:OZOTestHandles[0].GetValueNames() } | Should -Throw
+        }
+        It "keeps the failed changes pending after a partial failure, and a second ProcessChanges applies them" {
+            $script:OZOTestSetCalls = 0
+            Mock -ModuleName OZORegistry -CommandName Set-OZORegistryKeyHandleValue -MockWith {
+                $script:OZOTestSetCalls++
+                If ($script:OZOTestSetCalls -eq 1) { throw "Injected first-call failure" }
+                Assert-OZOTestRegistryHandleTarget -BoundParameters $PesterBoundParameters
+                & $script:OZOTestRealWrappers["Set-OZORegistryKeyHandleValue"] @PesterBoundParameters
+            }
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "U" -Value "u" -Kind String
+            Add-OZOTestValue -Path $Key.Drive -Name "X" -Value "x" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            $null = $Object.UpdateKeyName("U", "changed")
+            $null = $Object.RemoveKeyName("X")
+            $Object.ProcessChanges() | Should -BeFalse
+            Get-OZOTestRaw -Path $Key.Drive -Name "U" | Should -BeExactly "u"
+            Get-OZOTestRaw -Path $Key.Drive -Name "X" | Should -BeExactly "x"
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestRaw -Path $Key.Drive -Name "U" | Should -BeExactly "changed"
+            @(Get-OZOTestValueName -Path $Key.Drive) | Should -Be @("U")
+            $script:OZOTestSetCalls | Should -Be 2
+        }
+        It "removes only the named value when the name contains wildcard characters, in a key whose path contains them" {
+            $Key = New-OZOTestKey
+            $null = Microsoft.PowerShell.Management\New-Item -Path ($Key.Drive + "\App[1]")
+            $null = Microsoft.PowerShell.Management\New-Item -Path ($Key.Drive + "\App1")
+            Add-OZOTestValue -Path ($Key.Drive + "\App1") -Name "a*" -Value "keep" -Kind String
+            Add-OZOTestValue -Path ($Key.Drive + "\App[1]") -Name "a*" -Value "star" -Kind String
+            Add-OZOTestValue -Path ($Key.Drive + "\App[1]") -Name "abc" -Value "keep" -Kind String
+            $Object = Get-OZORegistryKey -Key ($Key.Long + "\App[1]") -PendingChangesOnly
+            $null = $Object.RemoveKeyName("a*")
+            $Object.ProcessChanges() | Should -BeTrue
+            @(Get-OZOTestValueName -Path ($Key.Drive + "\App[1]")) | Should -Be @("abc")
+            Get-OZOTestRaw -Path ($Key.Drive + "\App1") -Name "a*" | Should -BeExactly "keep"
+        }
+    }
+
+    Context "PendingChangesOnly: writing each kind and creating keys" {
+        It "adds a <Type> value as <Kind> and updates it, keeping its kind" -ForEach @(
+            @{ Type = "String"; Value = "text"; New = "other"; Kind = "String" }
+            @{ Type = "ExpandString"; Value = "%TEMP%\x"; New = "%TEMP%\y"; Kind = "ExpandString" }
+            @{ Type = "Binary"; Value = ([Byte[]](9, 8)); New = ([Byte[]](7)); Kind = "Binary" }
+            @{ Type = "Dword"; Value = ([Int32]7); New = ([Int32]-1); Kind = "DWord" }
+            @{ Type = "MultString"; Value = ([String[]]@("p", "q")); New = ([String[]]@("r")); Kind = "MultiString" }
+            @{ Type = "Qword"; Value = ([Int64]7); New = ([Int64]8); Kind = "QWord" }
+        ) {
+            $Key = New-OZOTestKey
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            $null = $Object.AddKeyName("V", $Value)
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestKind -Path $Key.Drive -Name "V" | Should -BeExactly $Kind
+            @(Get-OZOTestRaw -Path $Key.Drive -Name "V") | Should -Be @($Value)
+            $Object.UpdateKeyName("V", $New) | Should -BeTrue
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestKind -Path $Key.Drive -Name "V" | Should -BeExactly $Kind
+            @(Get-OZOTestRaw -Path $Key.Drive -Name "V") | Should -Be @($New)
+        }
+        It "creates a key whose parent exists, and reports it as existing afterwards" {
+            $Key = New-OZOTestKey -DoNotCreate
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            $null = $Object.AddKeyName("A", "x")
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestRaw -Path $Key.Drive -Name "A" | Should -BeExactly "x"
+            $Object.keyExists | Should -BeTrue
+            $Object.ReturnKeyNameValue("A") | Should -BeExactly "x"
+        }
+        It "fails as New-Item does when the parent key doesn't exist, and doesn't create it" {
+            $Key = New-OZOTestKey -DoNotCreate
+            $Object = Get-OZORegistryKey -Key ($Key.Long + "\Child") -PendingChangesOnly
+            $null = $Object.AddKeyName("A", "x")
+            $Object.ProcessChanges() | Should -BeFalse
+            Test-Path -LiteralPath $Key.Drive | Should -BeFalse
+            ($script:OZOTestLogMessages -join "`n") | Should -Match 'Error: Failed to create registry key .*\. The registry key at the specified path does not exist\.'
+        }
+        It "refuses to change a value's kind when a name is removed and added back as another kind" {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "E" -Value "%TEMP%\a" -Kind ExpandString
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            $null = $Object.RemoveKeyName("E")
+            $null = $Object.AddKeyName("E", "plain")
+            $Object.ProcessChanges() | Should -BeFalse
+            ($script:OZOTestLogMessages -join "`n") | Should -Match 'Type mismatch when attempting to update E'
+            Get-OZOTestKind -Path $Key.Drive -Name "E" | Should -BeExactly "ExpandString"
+        }
+        It "never writes an Unknown-kind value, and removes it when asked" {
+            $Key = New-OZOTestKey
+            Add-OZOTestRawValue -TestKey $Key -Name "Odd" -KindNumber 6 -Data ([Byte[]](1, 2, 3, 4))
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            $null = $Object.AddKeyName("C", "c")
+            $Object.ProcessChanges() | Should -BeTrue
+            Get-OZOTestKind -Path $Key.Drive -Name "Odd" | Should -BeExactly "Unknown"
+            $Object.RemoveKeyName("Odd") | Should -BeTrue
+            $Object.ProcessChanges() | Should -BeTrue
+            @(Get-OZOTestValueName -Path $Key.Drive) | Should -Be @("C")
+        }
+        It "writes nothing and returns False when the session isn't elevated, or the path isn't valid" {
+            $Key = New-OZOTestKey
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            $null = $Object.AddKeyName("A", "x")
+            $script:OZOTestIsAdministrator = $false
+            $Object.ProcessChanges() | Should -BeFalse
+            $script:OZOTestIsAdministrator = $true
+            @(Get-OZOTestValueName -Path $Key.Drive).Count | Should -Be 0
+            $Invalid = Get-OZORegistryKey -Key "NoBackslash" -PendingChangesOnly
+            $null = $Invalid.AddKeyName("A", "x")
+            $Invalid.ProcessChanges() | Should -BeFalse
+            Should -Invoke -ModuleName OZORegistry -CommandName Open-OZORegistryKeyHandle -Times 0 -Exactly
+        }
+        It "never writes a value to the log, on any path" {
+            $Sentinel = ("Sentinel" + [Guid]::NewGuid().ToString("N"))
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "a" -Kind String
+            Add-OZOTestValue -Path $Key.Drive -Name "D" -Value 1 -Kind DWord
+            # Conflict
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            Microsoft.PowerShell.Management\Set-ItemProperty -LiteralPath $Key.Drive -Name "A" -Value $Sentinel
+            $null = $Object.UpdateKeyName("A", ($Sentinel + "2"))
+            $Object.ProcessChanges() | Should -BeFalse
+            # Success
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly -Display
+            $null = $Object.UpdateKeyName("A", ($Sentinel + "3"))
+            $Object.ProcessChanges() | Should -BeTrue
+            # Failed write, with the real wrapper failing on a closed handle
+            Mock -ModuleName OZORegistry -CommandName Set-OZORegistryKeyHandleValue -MockWith {
+                $Splat = @{}
+                ForEach ($Parameter in $PesterBoundParameters.Keys) { $Splat[$Parameter] = $PesterBoundParameters[$Parameter] }
+                $Splat["KeyHandle"].Dispose()
+                & $script:OZOTestRealWrappers["Set-OZORegistryKeyHandleValue"] @Splat
+            }
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            $null = $Object.AddKeyName("S", $Sentinel)
+            $Object.ProcessChanges() | Should -BeFalse
+            $script:OZOTestLogMessages.Count | Should -BeGreaterThan 5
+            @($script:OZOTestLogMessages | Where-Object { $_.Contains($Sentinel) }) | Should -BeNullOrEmpty
+            @($script:OZOTestLogMessages | Where-Object { $_ -like "Error: Failed to add S to *" }).Count | Should -Be 1
+        }
+    }
+
+    Context "PendingChangesOnly: -WhatIf" {
+        It "returns True, writes nothing and clears the staged changes, as the default path does, under -WhatIf set in <Where>" -ForEach @(
+            @{ Where = "the module's caller"; Run = { Param ($O) $WhatIfPreference = $true; $O.ProcessChanges() } }
+            @{ Where = "the module's script scope"; Run = { Param ($O) $script:WhatIfPreference = $true; Try { $O.ProcessChanges() } Finally { $script:WhatIfPreference = $false; Remove-Variable -Name WhatIfPreference -Scope Script } } }
+        ) {
+            $Key = New-OZOTestKey
+            Add-OZOTestValue -Path $Key.Drive -Name "A" -Value "a" -Kind String
+            Add-OZOTestValue -Path $Key.Drive -Name "X" -Value "x" -Kind String
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            $null = $Object.UpdateKeyName("A", "changed")
+            $null = $Object.RemoveKeyName("X")
+            $null = $Object.AddKeyName("B", "b")
+            $Result = Invoke-OZOInModule -ScriptBlock $Run -ArgumentList $Object 6> $null
+            $Result | Should -BeTrue
+            @(Get-OZOTestValueName -Path $Key.Drive | Sort-Object) | Should -Be @("A", "X")
+            Get-OZOTestRaw -Path $Key.Drive -Name "A" | Should -BeExactly "a"
+            $Object.ReturnKeyNameValue("A") | Should -BeExactly "a"
+            $Object.ReturnKeyNameValue("B") | Should -BeExactly "Name not found in Key"
+            # The real wrappers were reached, and their own ShouldProcess declined
+            Should -Invoke -ModuleName OZORegistry -CommandName Set-OZORegistryKeyHandleValue -Times 2 -Exactly
+            Should -Invoke -ModuleName OZORegistry -CommandName Remove-OZORegistryKeyHandleValue -Times 1 -Exactly
+        }
+        It "doesn't create a new key under -WhatIf" {
+            $Key = New-OZOTestKey -DoNotCreate
+            $Object = Get-OZORegistryKey -Key $Key.Long -PendingChangesOnly
+            $null = $Object.AddKeyName("A", "a")
+            $Result = Invoke-OZOInModule -ScriptBlock { Param ($O) $WhatIfPreference = $true; $O.ProcessChanges() } -ArgumentList $Object 6> $null
+            $Result | Should -BeTrue
+            Test-Path -LiteralPath $Key.Drive | Should -BeFalse
+            Should -Invoke -ModuleName OZORegistry -CommandName New-OZORegistryKeyHandle -Times 1 -Exactly
+        }
+    }
 }

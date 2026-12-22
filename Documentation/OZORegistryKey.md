@@ -57,14 +57,30 @@ For more examples, see [Get-OZORegistryKey](Get-OZORegistryKey.md#examples).
 
 The writes aren't a transaction. If an add or update fails, the changes written before it stay in the registry, and the removals are skipped. Each failure is logged with its reason, but never with the value.
 
-Steps 2, 3.1 and 3.2 compare the list with the key **as it is when you call `ProcessChanges()`**, not as it was when the object read it. So if another process changed a value in the meantime, the old value is put back; if it removed a value, or the whole key, they are re-created; and `ProcessChanges()` still returns True. Values that another process added in the meantime are kept, because step 3.3 removes only values that the object read. Call `ProcessChanges()` soon after you get the object. A fix is planned.
+Steps 2, 3.1 and 3.2 compare the list with the key **as it is when you call `ProcessChanges()`**, not as it was when the object read it. So if another process changed a value in the meantime, the old value is put back; if it removed a value, or the whole key, they are re-created; and `ProcessChanges()` still returns True. Values that another process added in the meantime are kept, because step 3.3 removes only values that the object read. This is still the default, so existing scripts keep working. To protect other processes' changes, set `PendingChangesOnly` (next section). Otherwise, call `ProcessChanges()` soon after you get the object.
+
+### How ProcessChanges writes when PendingChangesOnly is True
+
+`AddKeyName()`, `UpdateKeyName()` and `RemoveKeyName()` record each name they change, whatever the setting. When `PendingChangesOnly` is True (from `Get-OZORegistryKey -PendingChangesOnly`, or `SetPendingChangesOnly($true)`; version 1.2.0 and later), `ProcessChanges()` writes only those names, and leaves every other value in the key alone, whoever changed it:
+
+1. It checks elevation and the key path, as above.
+2. It opens the key once, and writes every change through that one handle, which it closes on every path. If the key doesn't exist, it creates it, but only if its parent exists (as `New-Item` does) and the key didn't exist when the object read it. If another process deleted the key after the read, nothing is added, a warning is logged and it returns False.
+3. Before each change, it compares the name in the key now with the name as the object read it (the conflict check):
+   - if the key already holds what you asked for (for example, another process made the same change), nothing is written and the change counts as done;
+   - if another process changed, added or removed the name in the meantime, the change is skipped, a warning is logged, and `ProcessChanges()` returns False;
+   - an update that would change the value's kind (for example, a name removed and added back as another type) fails with a type mismatch, as without the setting.
+4. It adds, then updates, then removes; if any add or update fails, it removes nothing.
+5. Names are passed to Windows exactly, so wildcard characters and a value literally named `(default)` mean what they say. The unnamed `(default)` value is never written or removed.
+6. If every change was written, the object reads the key again, as above. If not, the changes that failed or were skipped stay pending, and the ones written are recorded as the new state for the next check. A skipped change stays skipped on every later call, because the key still differs from the object's read; get the key again to start over.
+
+Under `-WhatIf`, nothing is written, as with the registry cmdlets that the default uses; `ProcessChanges()` then returns True and reads the key again, so the staged changes are cleared, as the default does for an existing key. For a key that doesn't exist yet, it returns True, where the default returns False.
 
 Writing needs an elevated session, so check [where your changes go](../README.md#where-your-changes-go): `HKCU:\` is the elevated account's hive, `HKCR:\` usually writes machine-wide, and 32-bit PowerShell writes to `WOW6432Node`.
 
 ### Known issues
 
-- `ProcessChanges()` puts back values that another process changed or removed after the object read the key (re-creating the key if it was deleted), and still returns True. Values that another process added are kept. A fix is planned.
-- A value whose name is the literal text `(default)` is read like any other, but writing or removing a value with that name through `ProcessChanges()` acts on the key's unnamed default value instead.
+- By default, `ProcessChanges()` puts back values that another process changed or removed after the object read the key (re-creating the key if it was deleted), and still returns True. Values that another process added are kept. Set `PendingChangesOnly` to avoid this.
+- By default, a value whose name is the literal text `(default)` is read like any other, but writing or removing a value with that name through `ProcessChanges()` acts on the key's unnamed default value instead. When `PendingChangesOnly` is True, it acts on the value with that name.
 - `SetDisplay($true)` turns on the table of names, but not the console messages, which only the `-Display` parameter of `Get-OZORegistryKey` turns on.
 - For a name the key doesn't contain, `ReturnKeyNameType()` returns `Unsupported`, where `ReturnKeyNameValue()` returns `Name not found in Key`.
 - A key with no named values, or only a `(default)` value, has `namesRead` False.
@@ -74,7 +90,8 @@ Writing needs an elevated session, so check [where your changes go](../README.md
 
 | Name | Description |
 |------|-------------|
-| `OZORegistryKey(String, Boolean)` | Creates an object for the key path (the first argument), with console output on or off (the second argument). `Get-OZORegistryKey` calls it. |
+| `OZORegistryKey(String, Boolean)` | Creates an object for the key path (the first argument), with console output on or off (the second argument). `PendingChangesOnly` is False. `Get-OZORegistryKey` calls it. |
+| `OZORegistryKey(String, Boolean, Boolean)` | As above, and sets `PendingChangesOnly` (the third argument). `Get-OZORegistryKey -PendingChangesOnly` calls it. Version 1.2.0 and later. |
 
 ## Properties
 
@@ -88,23 +105,36 @@ Writing needs an elevated session, so check [where your changes go](../README.md
 | `Logger` | PSCustomObject | (Hidden) The OZOLogger object that writes the messages. |
 | `Names` | List[PSCustomObject] | (Hidden) The [OZORegistryKeyName](OZORegistryKeyName.md) objects for the key's named values, with any staged changes. |
 | `namesRead` | Boolean | True if the key exists and all its named values were read. |
+| `PendingChangesOnly` | Boolean | True if `ProcessChanges()` writes only the pending changes, with the conflict check. Set it with `SetPendingChangesOnly()`. Version 1.2.0 and later. |
+| `pendingNames` | List[String] | (Hidden) The names changed since the last fully successful `ProcessChanges()`, recorded whatever the setting. |
+| `readNames` | List[String] | (Hidden) The named values in the key when it was last read; the default `ProcessChanges()` removes only these. |
+| `readValues` | Hashtable | (Hidden) The value and kind of each named value when the key was last read, for the conflict check. |
 
 ## Methods
 
 | Name | Description |
 |------|-------------|
 | `AddKeyName(String, Object)` | Stages a new name (the first argument) with a value (the second argument). Returns False, and stages nothing, if the name already exists. |
+| `ApplyPendingChange(Object, PSCustomObject)` | (Hidden) Checks one pending change against the key and writes it through the handle. Returns True if it was written or already done. |
 | `ConvertToValueKind(String)` | (Hidden, static) Returns the Windows name for a type, changing `MultString` to `MultiString`. |
 | `DisplayKey()` | Shows the table of names, and a note when changes are pending, if `Display` is True and the session is user-interactive. |
 | `HasName(String)` | (Hidden) Returns True if the list contains the name. |
-| `ProcessChanges()` | Writes the staged changes, making the key match the list. Returns True if every change was written. |
+| `Initialize(String, Boolean, Boolean)` | (Hidden) The constructors' shared body. |
+| `NewPendingChange(String)` | (Hidden) Works out whether a pending name is an add, an update, a removal or nothing to do. |
+| `ProcessChanges()` | Writes the staged changes: by default making the key match the list, or only the pending changes when `PendingChangesOnly` is True. Returns True if every change was written. |
+| `ProcessPendingChanges()` | (Hidden) Writes only the pending changes, through one handle, with the conflict check. `ProcessChanges()` calls it when `PendingChangesOnly` is True. |
 | `ReadKey()` | (Hidden) Reads the key. Returns True on success. |
 | `ReadKeyNames()` | (Hidden) Reads the key's named values into the list. Returns True if there were any and all were read. |
 | `ReadValueNames()` | (Hidden) Returns the names of the key's named values, without `(default)`. |
+| `ReadValueState(Object, String)` | (Hidden, static) Returns a name's value and kind in a key, or null if the key doesn't have it. |
+| `RecordPendingName(String)` | (Hidden) Records a name as pending. |
 | `RemoveKeyName(String)` | Stages the removal of a name. Returns False if the name isn't in the list. |
+| `RemovePendingName(String)` | (Hidden) Removes a name from the pending names. |
 | `ReturnKeyNameType(Object)` | Returns the type of a name, or a status string; see [Read-OZORegistryKeyNameType](Read-OZORegistryKeyNameType.md). |
 | `ReturnKeyNameValue(Object)` | Returns the value of a name, or a status string; see [Read-OZORegistryKeyNameValue](Read-OZORegistryKeyNameValue.md). Staged changes are included. |
 | `SetDisplay(Boolean)` | Sets `Display`. |
+| `SetPendingChangesOnly(Boolean)` | Sets `PendingChangesOnly`. Version 1.2.0 and later. |
+| `StatesEqual(PSCustomObject, PSCustomObject, Boolean)` | (Hidden, static) Returns True if two value states are equal, with or without their kinds. |
 | `UpdateKeyName(String, Object)` | Stages a new value for a name, or adds the name if it isn't in the list. Returns False if the new value's .NET type differs from the current one. |
 | `ValidateKeyPath(String)` | (Hidden) Checks the key path and sets `keyPath`. Returns True if the path is valid. |
 | `ValuesEqual(Object, Object)` | (Hidden, static) Returns True if two values are equal, comparing strings with letter case and arrays element by element. |

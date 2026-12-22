@@ -1,6 +1,6 @@
 # OZORegistry: apply only pending changes (variant 1)
 
-Status: **Approved** 2026-12-21. The human approved items 1 to 5 with compatibility option (b) and the conflict check (DECISIONS.md D7); not started.
+Status: **In progress** 2026-12-21. Way forward A (D8); next Contesta's audit.
 
 Written by Pshelly, 2026-12-08, from PaulBlart's 1.1.0 review. Covers M1, L1
 and L3 together, because one design fixes all three. Target: 1.2.0 (minor; see
@@ -97,3 +97,14 @@ and L3 together, because one design fixes all three. Target: 1.2.0 (minor; see
    the house backwards-compatibility rule; the cost is that the M1 hazard
    stays on by default for callers who don't opt in.
 3. The conflict check (item 4) is included.
+
+## Way forward A (the human, 2026-12-21; D8) and how it was built
+
+A first build run found that moving the default path to a `RegistryKey`
+handle would be observable (`-WhatIf` ignored by .NET calls, different
+error text, `CreateSubKey` creating missing parents). The human chose way
+forward A: the default `ProcessChanges()` is untouched; the opt-in
+(`Get-OZORegistryKey -PendingChangesOnly`, `OZORegistryKey(String, Boolean,
+Boolean)`, `PendingChangesOnly`, `SetPendingChangesOnly()`) applies only the
+pending changes through one handle with the conflict check. Built by Pshelly
+2026-12-21 (1.2.0, uncommitted); details in DECISIONS.md D8 and KNOWLEDGE.md.

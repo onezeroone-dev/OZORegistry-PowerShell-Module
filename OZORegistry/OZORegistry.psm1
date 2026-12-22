@@ -17,6 +17,7 @@ Class OZORegistryKey {
     [Boolean] $keyExists    = $true
     [Boolean] $keyPathValid = $true
     [Boolean] $namesRead    = $true
+    [Boolean] $PendingChangesOnly = $false
     # PROPERTIES: Strings
     [String]  $keyPath      = $null
     # PROPERTIES: Hidden PSCustomObjects
@@ -26,10 +27,25 @@ Class OZORegistryKey {
     Hidden [System.Collections.Generic.List[PSCustomObject]] $Names = @()
     # PROPERTIES: Hidden String Lists (the named values in the key when it was last read; ProcessChanges removes only these)
     Hidden [System.Collections.Generic.List[String]] $readNames = @()
+    # PROPERTIES: Hidden String Lists (the names that AddKeyName, UpdateKeyName and RemoveKeyName changed since the last successful ProcessChanges; recorded in both modes, applied only when PendingChangesOnly is True)
+    Hidden [System.Collections.Generic.List[String]] $pendingNames = @()
+    # PROPERTIES: Hidden Hashtables (the value and kind of each named value when the key was last read, by name, not case-sensitive; the conflict check compares the key with these)
+    Hidden [Hashtable] $readValues = @{}
     # METHODS: Constructor method
     OZORegistryKey([String]$KeyPath,[Boolean]$Display) {
+        # Initialize the object, writing the whole key in ProcessChanges (the default)
+        $this.Initialize($KeyPath,$Display,$false)
+    }
+    # METHODS: Constructor method (PendingChangesOnly)
+    OZORegistryKey([String]$KeyPath,[Boolean]$Display,[Boolean]$PendingChangesOnly) {
+        # Initialize the object, writing only the pending changes in ProcessChanges if PendingChangesOnly is True
+        $this.Initialize($KeyPath,$Display,$PendingChangesOnly)
+    }
+    # METHODS: Initialize method (the constructors' shared body)
+    Hidden [Void] Initialize([String]$KeyPath,[Boolean]$Display,[Boolean]$PendingChangesOnly) {
         # Set properties
         $this.Display = $Display
+        $this.PendingChangesOnly = $PendingChangesOnly
         # Create a logger object
         $this.Logger = (New-OZOLogger)
         # Determine if Display is false; if so, turn off the logger's console output
@@ -152,6 +168,9 @@ Class OZORegistryKey {
         # Remember the named values the key has now, so ProcessChanges removes only values that existed when the key was read
         $this.readNames.Clear()
         ForEach ($valueName in $valueNames) { $this.readNames.Add($valueName) }
+        # Remember the value and kind of each named value, for the conflict check when PendingChangesOnly is True
+        $this.readValues.Clear()
+        ForEach ($valueName in $valueNames) { $this.readValues[$valueName] = [PSCustomObject]@{ Value = $this.Key.GetValue($valueName,$null,"DoNotExpandEnvironmentNames"); Kind = $this.Key.GetValueKind($valueName).ToString() } }
         # Determine if the key has no named values
         If ($valueNames.Count -eq 0) {
             # Key has no named values (there may be a (default) value); set return
@@ -237,6 +256,34 @@ Class OZORegistryKey {
         # Return a comparison of the numbers
         return ($Left -eq $Right)
     }
+    # METHODS: ReadValueState method
+    Hidden static [PSCustomObject] ReadValueState([Object]$RegistryKey,[String]$Name) {
+        # Determine if there is no key, or the key has no value with this exact name (names are not case-sensitive)
+        If ($null -eq $RegistryKey -Or @($RegistryKey.GetValueNames()) -NotContains $Name) {
+            # No value; return null
+            return $null
+        }
+        # Return the value, unexpanded, and its kind
+        return [PSCustomObject]@{
+            Value = $RegistryKey.GetValue($Name,$null,"DoNotExpandEnvironmentNames")
+            Kind  = $RegistryKey.GetValueKind($Name).ToString()
+        }
+    }
+    # METHODS: StatesEqual method
+    Hidden static [Boolean] StatesEqual([PSCustomObject]$Left,[PSCustomObject]$Right,[Boolean]$CompareKind) {
+        # Determine if either state is null (no value)
+        If ($null -eq $Left -Or $null -eq $Right) {
+            # A value is missing; return true only if both are missing
+            return ($null -eq $Left -And $null -eq $Right)
+        }
+        # Determine if the kinds should be compared and differ
+        If ($CompareKind -eq $true -And $Left.Kind -ne $Right.Kind) {
+            # Kinds differ; return false
+            return $false
+        }
+        # Return a comparison of the values
+        return [OZORegistryKey]::ValuesEqual($Left.Value,$Right.Value)
+    }
     # METHODS: SetDisplay method
     [Void] SetDisplay([Boolean]$DisplayBool) {
         # Determine if DisplayBool is true
@@ -247,6 +294,30 @@ Class OZORegistryKey {
             # DisplayBool is false; set Display
             $this.Display = $false
         }
+    }
+    # METHODS: SetPendingChangesOnly method
+    [Void] SetPendingChangesOnly([Boolean]$PendingChangesOnlyBool) {
+        # Determine if PendingChangesOnlyBool is true
+        If ($PendingChangesOnlyBool -eq $true) {
+            # PendingChangesOnlyBool is true; set PendingChangesOnly
+            $this.PendingChangesOnly = $true
+        } Else {
+            # PendingChangesOnlyBool is false; set PendingChangesOnly
+            $this.PendingChangesOnly = $false
+        }
+    }
+    # METHODS: RecordPendingName method
+    Hidden [Void] RecordPendingName([String]$Name) {
+        # Determine if the name is not already pending (names are not case-sensitive)
+        If ($this.pendingNames -NotContains $Name) {
+            # Name is not pending; add it
+            $this.pendingNames.Add($Name)
+        }
+    }
+    # METHODS: RemovePendingName method
+    Hidden [Void] RemovePendingName([String]$Name) {
+        # Iterate over the pending names that match Name (names are not case-sensitive), and remove each
+        ForEach ($pendingName in @($this.pendingNames | Where-Object { $_ -eq $Name })) { $null = $this.pendingNames.Remove($pendingName) }
     }
     # METHODS: DisplayKey method
     [Void] DisplayKey() {
@@ -364,8 +435,9 @@ Class OZORegistryKey {
             $this.Logger.Write(("Key already contains a " + $Name + " name; skipping."),"Warning")
             $Return = $false
         } Else {
-            # Names does not contain Name; add it
+            # Names does not contain Name; add it, and record the name as pending
             $this.Names.Add(([OZORegistryKeyName]::new($Name,$Value)))
+            $this.RecordPendingName($Name)
         }
         # Display the key for user-interactive sessions
         $this.DisplayKey()
@@ -378,8 +450,9 @@ Class OZORegistryKey {
         [Boolean] $Return = $true
         # Determine if Names contains Name
         If ($this.HasName($Name) -eq $true) {
-            # Names contains Name; remove it
+            # Names contains Name; remove it, and record the name as pending
             $this.Names.Remove(($this.Names | Where-Object {$_.Name -eq $Name}))
+            $this.RecordPendingName($Name)
         } Else {
             # Names does not contain Name; log and set return
             $this.Logger.Write(("Key does not contain a " + $Name + " name; skipping."),"Warning")
@@ -403,8 +476,9 @@ Class OZORegistryKey {
                 $Return = $false
             # ElseIf determine if the new value has the same .NET type as the current value
             } ElseIf (($this.Names | Where-Object {$_.Name -eq $Name}).Value.GetType() -eq $Value.GetType()) {
-                # Types match; update the value
+                # Types match; update the value, and record the name as pending
                 ($this.Names | Where-Object {$_.Name -eq $Name}).Value = $Value
+                $this.RecordPendingName($Name)
             } Else {
                 # Types do not match; log and set return
                 $this.Logger.Write("Types do not match; name will not be updated.","Warning")
@@ -421,6 +495,8 @@ Class OZORegistryKey {
     }
     # METHODS: ProcessChanges method
     [Boolean] ProcessChanges() {
+        # Determine if PendingChangesOnly is true; if so, write only the pending changes, through one registry key handle, and return
+        If ($this.PendingChangesOnly -eq $true) { return $this.ProcessPendingChanges() }
         # Control variable
         [Boolean] $Return = $true
         # Local variables
@@ -538,6 +614,216 @@ Class OZORegistryKey {
         # Return
         return $Return
     }
+    # METHODS: NewPendingChange method
+    Hidden [PSCustomObject] NewPendingChange([String]$Name) {
+        # Local variables
+        [String]         $Action      = "None"
+        [PSCustomObject] $keyName     = $null
+        [PSCustomObject] $readState   = $null
+        [PSCustomObject] $targetState = $null
+        # Determine if Names contains the name; if so, get it
+        If ($this.HasName($Name) -eq $true) { $keyName = @($this.Names | Where-Object { $_.Name -eq $Name })[0] }
+        # Determine if the name has a type this module can write; if so, its value and kind are the state to write
+        If ($null -ne $keyName -And $keyName.Type -ne "Unknown") { $targetState = [PSCustomObject]@{ Value = $keyName.Value; Kind = [OZORegistryKey]::ConvertToValueKind($keyName.Type) } }
+        # Determine if the key had the name when it was read; if so, get its value and kind then
+        If ($this.readValues.ContainsKey($Name) -eq $true) { $readState = $this.readValues[$Name] }
+        # Determine if the name has a type this module can't write (type Unknown); never write it
+        If ($null -ne $keyName -And $keyName.Type -eq "Unknown") {
+            # Unknown type; nothing to do
+            $Action = "None"
+        # ElseIf determine if the value to write is the value that was read (for example, a name added and then removed)
+        } ElseIf ([OZORegistryKey]::StatesEqual($targetState,$readState,$false) -eq $true) {
+            # Nothing changed; nothing to do
+            $Action = "None"
+        # ElseIf determine if the key didn't have the name when it was read
+        } ElseIf ($null -eq $readState) {
+            # Name is new; add it
+            $Action = "Add"
+        # ElseIf determine if the name was removed
+        } ElseIf ($null -eq $targetState) {
+            # Name was removed; remove it
+            $Action = "Remove"
+        } Else {
+            # Name has a new value; update it
+            $Action = "Update"
+        }
+        # Return the change
+        return [PSCustomObject]@{ Name = $Name; Action = $Action; Read = $readState; Target = $targetState }
+    }
+    # METHODS: ApplyPendingChange method
+    Hidden [Boolean] ApplyPendingChange([Object]$KeyHandle,[PSCustomObject]$Change) {
+        # Control variable
+        [Boolean] $Return = $true
+        # Local variables
+        [PSCustomObject] $liveState = [OZORegistryKey]::ReadValueState($KeyHandle,$Change.Name)
+        # Determine if the name is empty, which is the (default) value; the module never writes or removes it
+        If ([String]::IsNullOrEmpty($Change.Name) -eq $true) {
+            # Empty name; log and set return
+            $this.Logger.Write(("Skipped a change to the (default) value of " + $this.keyPath + "; this module never writes or removes it."),"Error")
+            $Return = $false
+        # ElseIf determine if the key already has the value to write (or already lacks a removed value)
+        } ElseIf ([OZORegistryKey]::StatesEqual($liveState,$Change.Target,$false) -eq $true) {
+            # Already done; nothing to write
+        # ElseIf determine if another process changed, added or removed the value since it was read (the conflict check)
+        } ElseIf ([OZORegistryKey]::StatesEqual($liveState,$Change.Read,$true) -eq $false) {
+            # Another process changed it; skip the change, log and set return
+            $this.Logger.Write(("Another process changed " + $Change.Name + " in " + $this.keyPath + " after it was read; skipped the change. Get the key again to start over."),"Warning")
+            $Return = $false
+        # ElseIf determine if an update would change the value's kind
+        } ElseIf ($Change.Action -eq "Update" -And $Change.Target.Kind -ne $Change.Read.Kind) {
+            # Kinds differ; log and set return
+            $this.Logger.Write(("Type mismatch when attempting to update " + $Change.Name + " in " + $this.keyPath + "."),"Error")
+            $Return = $false
+        # ElseIf determine if the change is a removal
+        } ElseIf ($Change.Action -eq "Remove") {
+            # Removal; try to remove the value
+            Try {
+                Remove-OZORegistryKeyHandleValue -KeyHandle $KeyHandle -KeyPath $this.keyPath -Name $Change.Name -ErrorAction Stop
+                # Success
+            } Catch {
+                # Failure; log the reason (the exception message, never the value) and set return
+                $this.Logger.Write(("Failed to remove " + $Change.Name + " from " + $this.keyPath + ". " + $_.Exception.Message),"Error")
+                $Return = $false
+            }
+        } Else {
+            # Add or update; try to write the value with its kind
+            Try {
+                Set-OZORegistryKeyHandleValue -KeyHandle $KeyHandle -KeyPath $this.keyPath -Name $Change.Name -Value $Change.Target.Value -Kind $Change.Target.Kind -ErrorAction Stop
+                # Success
+            } Catch {
+                # Failure; determine if the change was an add, then log the reason (the exception message, never the value) and set return
+                If ($Change.Action -eq "Add") {
+                    # Add; log
+                    $this.Logger.Write(("Failed to add " + $Change.Name + " to " + $this.keyPath + ". " + $_.Exception.Message),"Error")
+                } Else {
+                    # Update; log
+                    $this.Logger.Write(("Unable to update " + $Change.Name + " in " + $this.keyPath + ". " + $_.Exception.Message),"Error")
+                }
+                $Return = $false
+            }
+        }
+        # Determine if the change was applied
+        If ($Return -eq $true) {
+            # Change applied; the name is no longer pending, and what the key holds now is the new read-time state for a later conflict check
+            $this.RemovePendingName($Change.Name)
+            $liveState = [OZORegistryKey]::ReadValueState($KeyHandle,$Change.Name)
+            # Determine if the key no longer has the name
+            If ($null -eq $liveState) {
+                # Name is gone; forget it (names are not case-sensitive)
+                $this.readValues.Remove($Change.Name)
+                ForEach ($readName in @($this.readNames | Where-Object { $_ -eq $Change.Name })) { $null = $this.readNames.Remove($readName) }
+            } Else {
+                # Name is there; remember its value and kind
+                $this.readValues[$Change.Name] = $liveState
+                # Determine if the name is new to readNames; if so, add it
+                If ($this.readNames -NotContains $Change.Name) { $this.readNames.Add($Change.Name) }
+            }
+        }
+        # Return
+        return $Return
+    }
+    # METHODS: ProcessPendingChanges method
+    Hidden [Boolean] ProcessPendingChanges() {
+        # Control variable
+        [Boolean] $Return = $true
+        # Local variables
+        [Object] $keyHandle = $null
+        [System.Collections.Generic.List[PSCustomObject]] $Changes = @()
+        # Determine if the operator is a local Administrator
+        If ((Test-OZOLocalAdministrator) -eq $true) {
+            # Operator is a local Administrator; determine if the key path is not valid
+            If ($this.keyPathValid -eq $false) {
+                # Key path is not valid; log and set return
+                $this.Logger.Write("The key path is not valid; no changes were written.","Error")
+                $Return = $false
+            } Else {
+                # Key path is valid; iterate over the actions in the order they are written: adds, then updates, then removals
+                ForEach ($Action in @("Add","Update","Remove")) {
+                    # Iterate over the pending names, to collect the changes for this action
+                    ForEach ($pendingName in $this.pendingNames) {
+                        # Get the change for the name
+                        $Change = $this.NewPendingChange($pendingName)
+                        # Determine if the change is for this action; if so, collect it
+                        If ($Change.Action -eq $Action) { $Changes.Add($Change) }
+                    }
+                }
+                # Iterate over a copy of the pending names, to drop those with nothing to write (for example, a name added and then removed); the registry isn't touched for them, whatever another process did
+                ForEach ($pendingName in @($this.pendingNames)) {
+                    # Determine if the name has nothing to write; if so, it is no longer pending
+                    If ($this.NewPendingChange($pendingName).Action -eq "None") { $this.RemovePendingName($pendingName) }
+                }
+                # Open one handle for every change, closed on every path
+                Try {
+                    # Try to open the key for writing
+                    Try {
+                        $keyHandle = Open-OZORegistryKeyHandle -KeyPath $this.keyPath -ErrorAction Stop
+                        # Success
+                    } Catch {
+                        # Failure; log the reason (the exception message, never a value) and set return
+                        $this.Logger.Write(("Failed to open registry key " + $this.keyPath + ". " + $_.Exception.Message),"Error")
+                        $Return = $false
+                    }
+                    # Determine if the key was opened or doesn't exist, and there are names to add to a key that doesn't exist
+                    If ($Return -eq $true -And $null -eq $keyHandle -And @($Changes | Where-Object { $_.Action -eq "Add" }).Count -gt 0) {
+                        # Key doesn't exist; determine if it existed when it was read
+                        If ($this.keyExists -eq $true) {
+                            # Another process deleted the key after it was read (the conflict check); log and set return, so nothing is added
+                            $this.Logger.Write(("Another process deleted " + $this.keyPath + " after it was read; no names were added. Get the key again to start over."),"Warning")
+                            $Return = $false
+                        } Else {
+                            # Key didn't exist when it was read; try to create it (its parent key must exist, as with New-Item)
+                            Try {
+                                $keyHandle = New-OZORegistryKeyHandle -KeyPath $this.keyPath -ErrorAction Stop
+                                # Success
+                            } Catch {
+                                # Failure; log the reason (the exception message, never a value) and set return
+                                $this.Logger.Write(("Failed to create registry key " + $this.keyPath + ". " + $_.Exception.Message),"Error")
+                                $Return = $false
+                            }
+                        }
+                    }
+                    # Determine if the key is ready (or was deliberately not created, under -WhatIf)
+                    If ($Return -eq $true) {
+                        # Key is ready; iterate over the adds and updates
+                        ForEach ($Change in @($Changes | Where-Object { $_.Action -ne "Remove" })) {
+                            # Determine if the change wasn't applied; if so, set return
+                            If ($this.ApplyPendingChange($keyHandle,$Change) -eq $false) { $Return = $false }
+                        }
+                    }
+                    # Determine if every add and update succeeded; removals come last, and only then, so nothing is removed after a failure
+                    If ($Return -eq $true) {
+                        # Adds and updates succeeded; iterate over the removals
+                        ForEach ($Change in @($Changes | Where-Object { $_.Action -eq "Remove" })) {
+                            # Determine if the change wasn't applied; if so, set return
+                            If ($this.ApplyPendingChange($keyHandle,$Change) -eq $false) { $Return = $false }
+                        }
+                    }
+                } Finally {
+                    # Determine if a handle is open; if so, close it
+                    If ($null -ne $keyHandle) { $keyHandle.Dispose() }
+                }
+            }
+            # Determine if all changes were written
+            If ($Return -eq $true) {
+                # All changes were written; clear the pending names, and reread the key and its names, so the object matches the registry
+                $this.pendingNames.Clear()
+                $this.keyExists = $this.ReadKey()
+                $this.Names.Clear()
+                $this.namesRead = ($this.keyExists -And $this.ReadKeyNames())
+            } Else {
+                # Some changes failed; reread the key but keep Names and the names still pending, so the pending changes are not lost
+                $this.keyExists = $this.ReadKey()
+            }
+        } Else {
+            # Operator is not a local Administrator; log and set return
+            $this.Logger.Write("Writing registry keys requires Administrator privileges.","Error")
+            $Return = $false
+        }
+        # Display the key for user-interactive sessions
+        $this.DisplayKey()
+        # Return
+        return $Return
+    }
 }
 
 # OZORegistryKeyName class
@@ -591,6 +877,209 @@ Class OZORegistryKeyName {
         $this.Type = "Qword"
         # Add and set the Value property
         Add-Member -InputObject $this -MemberType NoteProperty -Name "Value" -TypeName "Int64" -Value $Value -Force
+    }
+}
+
+# PRIVATE FUNCTIONS (not exported; the registry key handle that ProcessChanges uses when PendingChangesOnly is True)
+
+# Get-OZORegistryKeyLocation function
+Function Get-OZORegistryKeyLocation {
+    <#
+        .SYNOPSIS
+        Splits a key path into its hive and its subkey path.
+        .DESCRIPTION
+        The Get-OZORegistryKeyLocation function takes a key path in the form the OZORegistryKey class stores it (Registry::HKEY_LOCAL_MACHINE\...) and returns an object with Hive (a Microsoft.Win32.RegistryHive) and SubKey (the path below the hive, without leading or trailing backslashes). It throws for a path that doesn't start with one of the five hives.
+        .PARAMETER KeyPath
+        Specifies the key path, in the Registry::HKEY_... form.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    Param (
+        [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][String]$KeyPath
+    )
+    # Map the long name of each hive to its .NET hive
+    $Hives = @{
+        "HKEY_CLASSES_ROOT"   = [Microsoft.Win32.RegistryHive]::ClassesRoot
+        "HKEY_CURRENT_USER"   = [Microsoft.Win32.RegistryHive]::CurrentUser
+        "HKEY_LOCAL_MACHINE"  = [Microsoft.Win32.RegistryHive]::LocalMachine
+        "HKEY_USERS"          = [Microsoft.Win32.RegistryHive]::Users
+        "HKEY_CURRENT_CONFIG" = [Microsoft.Win32.RegistryHive]::CurrentConfig
+    }
+    # Remove the provider prefix, then split off the hive name at the first backslash
+    [String]   $Path  = ($KeyPath -replace '^Registry::','')
+    [String[]] $Parts = $Path.Split([Char[]]@('\'),2)
+    # Determine if the first part is not a hive name
+    If ($Hives.ContainsKey($Parts[0]) -eq $false) {
+        # Not a hive; throw
+        throw [System.ArgumentException]::new(("The key path " + $KeyPath + " doesn't start with a registry hive."))
+    }
+    # Return the hive and the subkey path
+    [String] $SubKey = ""
+    If ($Parts.Count -gt 1) { $SubKey = $Parts[1].Trim('\') }
+    return [PSCustomObject]@{ Hive = $Hives[$Parts[0]]; SubKey = $SubKey }
+}
+
+# Open-OZORegistryKeyHandle function
+Function Open-OZORegistryKeyHandle {
+    <#
+        .SYNOPSIS
+        Opens a registry key for reading and writing.
+        .DESCRIPTION
+        The Open-OZORegistryKeyHandle function returns a writable Microsoft.Win32.RegistryKey for the key, in the default registry view of the process, or nothing if the key doesn't exist. Opening a key changes nothing, so it doesn't support -WhatIf. The caller must dispose of the handle. It is the one place the module opens a key handle, so the unit tests can check its target.
+        .PARAMETER KeyPath
+        Specifies the key path, in the Registry::HKEY_... form.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([Microsoft.Win32.RegistryKey])]
+    Param (
+        [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][String]$KeyPath
+    )
+    # Get the hive and subkey path
+    $Location = Get-OZORegistryKeyLocation -KeyPath $KeyPath
+    # Open the hive, then the key for writing; OpenSubKey returns nothing for a key that doesn't exist
+    $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey($Location.Hive,[Microsoft.Win32.RegistryView]::Default)
+    Try {
+        # Determine if the key is the hive itself
+        If ([String]::IsNullOrEmpty($Location.SubKey) -eq $true) {
+            # Key is the hive; return a second handle to it
+            return $baseKey.OpenSubKey("",$true)
+        }
+        # Return the key
+        return $baseKey.OpenSubKey($Location.SubKey,$true)
+    } Finally {
+        # Close the hive handle
+        $baseKey.Dispose()
+    }
+}
+
+# New-OZORegistryKeyHandle function
+Function New-OZORegistryKeyHandle {
+    <#
+        .SYNOPSIS
+        Creates a registry key whose parent key exists, and opens it for writing.
+        .DESCRIPTION
+        The New-OZORegistryKeyHandle function creates the key and returns a writable Microsoft.Win32.RegistryKey for it. Unlike RegistryKey.CreateSubKey, it never creates missing parent keys: like New-Item, it fails with "The registry key at the specified path does not exist." when the parent key doesn't exist. Under -WhatIf, it creates nothing and returns nothing.
+        .PARAMETER KeyPath
+        Specifies the key path, in the Registry::HKEY_... form.
+    #>
+
+    # Parameters
+    [CmdletBinding(SupportsShouldProcess=$true,ConfirmImpact="Medium")]
+    [OutputType([Microsoft.Win32.RegistryKey])]
+    Param (
+        [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][String]$KeyPath
+    )
+    # Determine if ShouldProcess confirms creating the key (the same operation and target text as New-Item)
+    If ($PSCmdlet.ShouldProcess(("Item: " + ($KeyPath -replace '^Registry::','')),"New Item")) {
+        # Confirmed; get the hive, the parent's subkey path and the new key's name
+        $Location  = Get-OZORegistryKeyLocation -KeyPath $KeyPath
+        [Int32]  $lastSlash = $Location.SubKey.LastIndexOf('\')
+        [String] $parentKey = ""
+        [String] $leafKey   = $Location.SubKey
+        If ($lastSlash -ge 0) {
+            $parentKey = $Location.SubKey.Substring(0,$lastSlash)
+            $leafKey   = $Location.SubKey.Substring($lastSlash + 1)
+        }
+        # Open the hive, then the parent key
+        $baseKey   = [Microsoft.Win32.RegistryKey]::OpenBaseKey($Location.Hive,[Microsoft.Win32.RegistryView]::Default)
+        $parentHandle = $null
+        Try {
+            $parentHandle = $baseKey.OpenSubKey($parentKey,$true)
+            # Determine if the parent key doesn't exist
+            If ($null -eq $parentHandle) {
+                # No parent; fail as New-Item does, rather than create it
+                throw [System.ArgumentException]::new("The registry key at the specified path does not exist.")
+            }
+            # Create the key below its parent, and return it, open for writing
+            return $parentHandle.CreateSubKey($leafKey)
+        } Catch {
+            # Failure; raise the .NET exception itself (not PowerShell's "Exception calling" wrapper) in the caller's statement
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new($_.Exception.GetBaseException(),"OZORegistryNewKeyFailed",[System.Management.Automation.ErrorCategory]::WriteError,$KeyPath))
+        } Finally {
+            # Close the parent and hive handles
+            If ($null -ne $parentHandle) { $parentHandle.Dispose() }
+            $baseKey.Dispose()
+        }
+    }
+    # ShouldProcess declined; return nothing
+    return $null
+}
+
+# Set-OZORegistryKeyHandleValue function
+Function Set-OZORegistryKeyHandleValue {
+    <#
+        .SYNOPSIS
+        Writes a named value, with its kind, through an open registry key handle.
+        .DESCRIPTION
+        The Set-OZORegistryKeyHandleValue function calls RegistryKey.SetValue with the exact name, so wildcard characters and a value literally named (default) mean what they say. It refuses the empty name, which is the key's (default) value. Under -WhatIf, it writes nothing.
+        .PARAMETER KeyHandle
+        Specifies the open, writable key. It can be null only under -WhatIf, when the key wasn't created.
+        .PARAMETER KeyPath
+        Specifies the key path, in the Registry::HKEY_... form, for the -WhatIf and -Confirm messages.
+        .PARAMETER Name
+        Specifies the value's name.
+        .PARAMETER Value
+        Specifies the data to write.
+        .PARAMETER Kind
+        Specifies the registry value kind.
+    #>
+
+    # Parameters
+    [CmdletBinding(SupportsShouldProcess=$true,ConfirmImpact="Medium")]
+    Param (
+        [Parameter(Mandatory=$true)][AllowNull()][Object]$KeyHandle,
+        [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][String]$KeyPath,
+        [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][String]$Name,
+        [Parameter(Mandatory=$true)][AllowNull()][AllowEmptyString()][AllowEmptyCollection()][Object]$Value,
+        [Parameter(Mandatory=$true)][ValidateSet("Binary","DWord","ExpandString","MultiString","QWord","String")][String]$Kind
+    )
+    # Determine if ShouldProcess confirms writing the value (the same operation and target text as Set-ItemProperty; never the value)
+    If ($PSCmdlet.ShouldProcess(("Item: " + ($KeyPath -replace '^Registry::','') + " Property: " + $Name),"Set Property")) {
+        # Confirmed; try to write the value
+        Try {
+            $KeyHandle.SetValue($Name,$Value,[Microsoft.Win32.RegistryValueKind]$Kind)
+        } Catch {
+            # Failure; raise the .NET exception itself (not PowerShell's "Exception calling" wrapper) in the caller's statement
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new($_.Exception.GetBaseException(),"OZORegistrySetValueFailed",[System.Management.Automation.ErrorCategory]::WriteError,$Name))
+        }
+    }
+}
+
+# Remove-OZORegistryKeyHandleValue function
+Function Remove-OZORegistryKeyHandleValue {
+    <#
+        .SYNOPSIS
+        Removes a named value through an open registry key handle.
+        .DESCRIPTION
+        The Remove-OZORegistryKeyHandleValue function calls RegistryKey.DeleteValue with the exact name, so wildcard characters and a value literally named (default) mean what they say, and does nothing if the value is already gone. It refuses the empty name, which is the key's (default) value. Under -WhatIf, it removes nothing.
+        .PARAMETER KeyHandle
+        Specifies the open, writable key.
+        .PARAMETER KeyPath
+        Specifies the key path, in the Registry::HKEY_... form, for the -WhatIf and -Confirm messages.
+        .PARAMETER Name
+        Specifies the value's name.
+    #>
+
+    # Parameters
+    [CmdletBinding(SupportsShouldProcess=$true,ConfirmImpact="Medium")]
+    Param (
+        [Parameter(Mandatory=$true)][AllowNull()][Object]$KeyHandle,
+        [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][String]$KeyPath,
+        [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][String]$Name
+    )
+    # Determine if ShouldProcess confirms removing the value (the same operation and target text as Remove-ItemProperty)
+    If ($PSCmdlet.ShouldProcess(("Item: " + ($KeyPath -replace '^Registry::','') + " Property: " + $Name),"Remove Property")) {
+        # Confirmed; try to remove the value
+        Try {
+            $KeyHandle.DeleteValue($Name,$false)
+        } Catch {
+            # Failure; raise the .NET exception itself (not PowerShell's "Exception calling" wrapper) in the caller's statement
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new($_.Exception.GetBaseException(),"OZORegistryRemoveValueFailed",[System.Management.Automation.ErrorCategory]::WriteError,$Name))
+        }
     }
 }
 
@@ -668,11 +1157,13 @@ Function Get-OZORegistryKey {
         .SYNOPSIS
         Gets an object that represents a registry key, for reading and changing its values.
         .DESCRIPTION
-        The Get-OZORegistryKey function returns an OZORegistryKey object that represents a registry key, whether or not the key exists yet. Use the object's methods to read the value and type of each name, to stage names to add, update or remove, and then to write the staged changes with ProcessChanges(). ProcessChanges() requires Administrator privileges, even for keys in HKEY_CURRENT_USER, and makes the key's named values match the object: it adds new names, then updates changed values, then removes every named value that isn't in the object, but removes nothing if an add or update fails. It writes the object over the key as it is when called, so it puts back values another process changed or removed after the object read the key (re-creating a deleted key), but keeps values another process added, because it removes only values that were in the key when the object read it. The (default) value is never read, changed or removed.
+        The Get-OZORegistryKey function returns an OZORegistryKey object that represents a registry key, whether or not the key exists yet. Use the object's methods to read the value and type of each name, to stage names to add, update or remove, and then to write the staged changes with ProcessChanges(). ProcessChanges() requires Administrator privileges, even for keys in HKEY_CURRENT_USER, and makes the key's named values match the object: it adds new names, then updates changed values, then removes every named value that isn't in the object, but removes nothing if an add or update fails. It writes the object over the key as it is when called, so it puts back values another process changed or removed after the object read the key (re-creating a deleted key), but keeps values another process added, because it removes only values that were in the key when the object read it. With -PendingChangesOnly, ProcessChanges() writes only the names you added, updated or removed, through one registry key handle, and leaves every other value alone, whoever changed it; if another process changed, added or removed a name you changed after the object read the key, it skips that change, logs a warning and returns False. The (default) value is never read, changed or removed.
         .PARAMETER Key
         Specifies the registry key, in the short (HKLM:\...) or long (HKEY_LOCAL_MACHINE\...) format. The key can be an existing key or a new one.
         .PARAMETER Display
         Indicates that this function, and the object it returns, write messages and a table of the key's names and values to the console. The console output appears only in user-interactive sessions, and a transcript records it.
+        .PARAMETER PendingChangesOnly
+        Indicates that ProcessChanges() writes only the changes made through the object's AddKeyName, UpdateKeyName and RemoveKeyName methods, and never puts back or removes values that another process changed, added or removed. A name you changed that another process also changed after the object read the key is skipped, with a warning, and ProcessChanges() returns False; get the key again to start over. The key's parent key must exist. The object's PendingChangesOnly property and SetPendingChangesOnly() method show and change this setting.
         .EXAMPLE
         $ozoRegistryKey = Get-OZORegistryKey -Key "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion"
         This command gets an object that represents the CurrentVersion key, without console output.
@@ -692,6 +1183,11 @@ Function Get-OZORegistryKey {
         $ozoRegistryKey.RemoveKeyName("Acronym")
         $ozoRegistryKey.ProcessChanges()
         These commands, run in an elevated session, update one name, remove another and write both changes.
+        .EXAMPLE
+        $ozoRegistryKey = Get-OZORegistryKey -Key "HKCU:\Software\OZO-Docs-Example" -PendingChangesOnly
+        $ozoRegistryKey.UpdateKeyName("Version","3.0.0")
+        $ozoRegistryKey.ProcessChanges()
+        These commands, run in an elevated session, write only the new Version value. Values that another process added, changed or removed in the key since it was read are left as they are; if that process also changed Version, nothing is written and ProcessChanges() returns False.
         .INPUTS
         None. You can't pipe objects to this function.
         .OUTPUTS
@@ -705,10 +1201,15 @@ Function Get-OZORegistryKey {
     # Parameters
     [CmdLetBinding()] Param (
         [Parameter(Mandatory=$true,HelpMessage="Specifies the registry key, in the short (HKLM:\...) or long (HKEY_LOCAL_MACHINE\...) format. The key can be an existing key or a new one.")][String]$Key,
-        [Parameter(Mandatory=$false,HelpMessage="Indicates that this function, and the object it returns, write messages and a table of the key's names and values to the console. The console output appears only in user-interactive sessions, and a transcript records it.")][Switch]$Display
+        [Parameter(Mandatory=$false,HelpMessage="Indicates that this function, and the object it returns, write messages and a table of the key's names and values to the console. The console output appears only in user-interactive sessions, and a transcript records it.")][Switch]$Display,
+        [Parameter(Mandatory=$false,HelpMessage="Indicates that ProcessChanges() writes only the changes made through the object, and never puts back or removes values that another process changed, added or removed.")][Switch]$PendingChangesOnly
     )
-    # Determine if Display is set
-    If ($Display -eq $true ) {
+    # Determine if PendingChangesOnly is set
+    If ($PendingChangesOnly -eq $true) {
+        # PendingChangesOnly is set; return an OZORegistryKey object that writes only the pending changes, with console output if Display is set
+        $PSCmdlet.WriteObject(([OZORegistryKey]::new($Key,($Display -eq $true),$true)))
+    # ElseIf determine if Display is set
+    } ElseIf ($Display -eq $true ) {
         # Display is set; return an OZORegistryKey object with console output
         $PSCmdlet.WriteObject(([OZORegistryKey]::new($Key,$true)))
     } Else {
