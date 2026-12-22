@@ -1,9 +1,9 @@
 # Copyright (C) 2025-2026 Andy Lievertz
 # This module is free software, released under the GNU General Public License,
-# version 2 only (GPL-2.0-only). It comes with no warranty, to the extent permitted
-# by law; see sections 11 and 12 of the licence:
-# https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# SPDX-License-Identifier: GPL-2.0-only
+# version 3 only (GPL-3.0-only). It comes with no warranty, to the extent permitted
+# by law; see sections 15 and 16 of the licence:
+# https://www.gnu.org/licenses/gpl-3.0.html
+# SPDX-License-Identifier: GPL-3.0-only
 
 # Use strict mode for the whole module
 Set-StrictMode -Version Latest
@@ -756,6 +756,11 @@ Class OZORegistryKey {
                 # Key path is not valid; log and set return
                 $this.Logger.Write("The key path is not valid; no changes were written.","Error")
                 $Return = $false
+            # ElseIf determine if the key path contains a / character (the registry provider's New-Item treats / as a key separator, but the .NET handle this path uses would create a key whose name contains it); if so, refuse rather than write somewhere the default path wouldn't
+            } ElseIf ($this.keyPath.Contains("/") -eq $true) {
+                # Key path contains a / character; log the path (never a value) and set return
+                $this.Logger.Write(("The key path " + $this.keyPath + " contains a `"/`" character, which isn't a key separator when PendingChangesOnly is True; no changes were written. Use `"\`" between key names."),"Error")
+                $Return = $false
             } Else {
                 # Key path is valid; iterate over the actions in the order they are written: adds, then updates, then removals
                 ForEach ($Action in @("Add","Update","Remove")) {
@@ -838,8 +843,8 @@ Class OZORegistryKey {
                 $this.Names.Clear()
                 $this.namesRead = ($this.keyExists -And $this.ReadKeyNames())
             } Else {
-                # Some changes failed, or -WhatIf or a No at a -Confirm prompt stopped them (the return stays True for those); reread the key but keep Names and the names still pending, so a later ProcessChanges writes them
-                $this.keyExists = $this.ReadKey()
+                # Some changes failed, or -WhatIf or a No at a -Confirm prompt stopped them (the return stays True for those); reread the key but keep Names and the names still pending, so a later ProcessChanges writes them; determine if the key exists now (for example, because this call created it); if so, set keyExists (never set it False here: a key that existed when it was last read, and that another process deleted since, is refused by later calls rather than re-created, until a successful run reads the key again, as above)
+                If ($this.ReadKey() -eq $true) { $this.keyExists = $true }
             }
         } Else {
             # Operator is not a local Administrator and the key is outside HKEY_CURRENT_USER; log and set return
@@ -1200,13 +1205,13 @@ Function Get-OZORegistryKey {
         .SYNOPSIS
         Gets an object that represents a registry key, for reading and changing its values.
         .DESCRIPTION
-        The Get-OZORegistryKey function returns an OZORegistryKey object that represents a registry key, whether or not the key exists yet. Use the object's methods to read the value and type of each name, to stage names to add, update or remove, and then to write the staged changes with ProcessChanges(). ProcessChanges() requires Administrator privileges, even for keys in HKEY_CURRENT_USER, and makes the key's named values match the object: it adds new names, then updates changed values, then removes every named value that isn't in the object, but removes nothing if an add or update fails. It writes the object over the key as it is when called, so it puts back values another process changed or removed after the object read the key (re-creating a deleted key), but keeps values another process added, because it removes only values that were in the key when the object read it. With -PendingChangesOnly, ProcessChanges() writes only the names you added, updated or removed, through one registry key handle, and leaves every other value alone, whoever changed it; if another process changed, added or removed a name you changed after the object read the key, it skips that change, logs a warning and returns False. The (default) value is never read, changed or removed.
+        The Get-OZORegistryKey function returns an OZORegistryKey object that represents a registry key, whether or not the key exists yet. Use the object's methods to read the value and type of each name, to stage names to add, update or remove, and then to write the staged changes with ProcessChanges(). ProcessChanges() writes to keys in HKEY_CURRENT_USER in any session (version 1.2.0 and later), and to keys in the other hives only in an elevated (Administrator) session. By default, it makes the key's named values match the object: it adds new names, then updates changed values, then removes every named value that isn't in the object, but removes nothing if an add or update fails. It writes the object over the key as it is when called, so it puts back values another process changed or removed after the object read the key (re-creating a deleted key), but keeps values another process added, because it removes only values that were in the key when the object read it. With -PendingChangesOnly, ProcessChanges() writes only the names you added, updated or removed, through one registry key handle, and leaves every other value alone, whoever changed it; if another process changed (in value or in kind), added or removed a name you changed after the object last read the key (when you got it, or at the end of a successful ProcessChanges()), or deleted the key, it skips that change, logs a warning and returns False. A skipped change stays staged, so after a False, get the key again and stage your changes again. Under -WhatIf, or after a No at a -Confirm prompt, it writes nothing for the declined changes, keeps them staged and returns True, so a later ProcessChanges() writes them. With or without -PendingChangesOnly, ProcessChanges() sees -WhatIf only through a $WhatIfPreference set in the global scope (for example, at the prompt) or in the module's own scope, as the registry cmdlets do when called from a method; a -WhatIf or -Confirm passed to your own function or script doesn't reach it, so if your function supports -WhatIf, check $PSCmdlet.ShouldProcess() yourself before calling ProcessChanges(). The (default) value is never read, changed or removed.
         .PARAMETER Key
         Specifies the registry key, in the short (HKLM:\...) or long (HKEY_LOCAL_MACHINE\...) format. The key can be an existing key or a new one.
         .PARAMETER Display
         Indicates that this function, and the object it returns, write messages and a table of the key's names and values to the console. The console output appears only in user-interactive sessions, and a transcript records it.
         .PARAMETER PendingChangesOnly
-        Indicates that ProcessChanges() writes only the changes made through the object's AddKeyName, UpdateKeyName and RemoveKeyName methods, and never puts back or removes values that another process changed, added or removed. A name you changed that another process also changed after the object read the key is skipped, with a warning, and ProcessChanges() returns False; get the key again to start over. The key's parent key must exist. The object's PendingChangesOnly property and SetPendingChangesOnly() method show and change this setting.
+        Indicates that ProcessChanges() writes only the changes made through the object's AddKeyName, UpdateKeyName and RemoveKeyName methods, and never puts back or removes values that another process changed, added or removed. A name you changed that another process also changed after the object read the key (in value or in kind, so a String "5" where it read a Dword 5 counts as changed) is skipped, with a warning, and ProcessChanges() returns False; get the key again to start over. The conflict check is a check, not a lock: a change another process makes between the check and the write is still overwritten. Under -WhatIf, or after a No at a -Confirm prompt, the declined changes stay staged and ProcessChanges() returns True; a No to creating a missing key also skips that key's values without asking. Only a $WhatIfPreference set in the global scope or the module's own scope reaches ProcessChanges(); a -WhatIf or -Confirm passed to your own function doesn't, so if your function supports -WhatIf, check $PSCmdlet.ShouldProcess() yourself before calling ProcessChanges(). The key's parent key must exist. A key path that contains "/" is refused, because "/" isn't a key separator here: ProcessChanges() logs an error asking for "\" between key names, writes nothing (it doesn't create or open the key), keeps the staged changes and returns False. The object's PendingChangesOnly property and SetPendingChangesOnly() method show and change this setting.
         .EXAMPLE
         $ozoRegistryKey = Get-OZORegistryKey -Key "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion"
         This command gets an object that represents the CurrentVersion key, without console output.
@@ -1219,18 +1224,26 @@ Function Get-OZORegistryKey {
         $ozoRegistryKey = Get-OZORegistryKey -Key "HKCU:\Software\OZO-Docs-Example"
         $ozoRegistryKey.AddKeyName("Version","1.0.0")
         $ozoRegistryKey.ProcessChanges()
-        These commands, run in an elevated session, stage a new name and write it, creating the key if it doesn't exist. Each method returns True on success.
+        These commands stage a new name and write it, creating the key if it doesn't exist. Each method returns True on success.
         .EXAMPLE
         $ozoRegistryKey = Get-OZORegistryKey -Key "HKCU:\Software\OZO-Docs-Example"
         $ozoRegistryKey.UpdateKeyName("Version","2.0.0")
         $ozoRegistryKey.RemoveKeyName("Acronym")
         $ozoRegistryKey.ProcessChanges()
-        These commands, run in an elevated session, update one name, remove another and write both changes.
+        These commands update one name, remove another and write both changes.
         .EXAMPLE
         $ozoRegistryKey = Get-OZORegistryKey -Key "HKCU:\Software\OZO-Docs-Example" -PendingChangesOnly
         $ozoRegistryKey.UpdateKeyName("Version","3.0.0")
         $ozoRegistryKey.ProcessChanges()
-        These commands, run in an elevated session, write only the new Version value. Values that another process added, changed or removed in the key since it was read are left as they are; if that process also changed Version, nothing is written and ProcessChanges() returns False.
+        These commands write only the new Version value. Values that another process added, changed or removed in the key since it was read are left as they are; if that process also changed Version, nothing is written and ProcessChanges() returns False.
+        .EXAMPLE
+        $ozoRegistryKey = Get-OZORegistryKey -Key "HKCU:\Software\OZO-Docs-Example" -PendingChangesOnly
+        $null = $ozoRegistryKey.UpdateKeyName("Version","4.0.0")
+        If ($ozoRegistryKey.ProcessChanges() -eq $false) {
+            $ozoRegistryKey = Get-OZORegistryKey -Key "HKCU:\Software\OZO-Docs-Example" -PendingChangesOnly
+            If ($ozoRegistryKey.UpdateKeyName("Version","4.0.0") -eq $true) { $ozoRegistryKey.ProcessChanges() }
+        }
+        These commands write a new Version value. If ProcessChanges() returns False, because another process changed Version or deleted the key after the object read it, they get the key again, which reads what the other process wrote, then stage the change again and write it. Calling ProcessChanges() again on the first object isn't enough, because the skipped change stays staged against the old read. Retry only if your value should replace the other process's; UpdateKeyName() returns False if the other process changed the value's type.
         .INPUTS
         None. You can't pipe objects to this function.
         .OUTPUTS
@@ -1339,7 +1352,7 @@ Function Write-OZORegistryKeyNameValue {
         .SYNOPSIS
         Adds or updates one name in a registry key.
         .DESCRIPTION
-        The Write-OZORegistryKeyNameValue function adds a name and its value to a registry key, or updates the value of a name that already exists. If the key doesn't exist, the function creates it; its parent key must already exist. The registry type comes from the .NET type of the value: a String is written as String, or as ExpandString if it contains a % character; an Int32 as Dword; an Int64 as Qword; a String[] as MultString; and a Byte[] as Binary. An update must keep the name's type. The function requires Administrator privileges, even for keys in HKEY_CURRENT_USER. It returns True on success and False on failure, typically because the session isn't elevated or the types don't match.
+        The Write-OZORegistryKeyNameValue function adds a name and its value to a registry key, or updates the value of a name that already exists. If the key doesn't exist, the function creates it; its parent key must already exist. The registry type comes from the .NET type of the value: a String is written as String, or as ExpandString if it contains a % character; an Int32 as Dword; an Int64 as Qword; a String[] as MultString; and a Byte[] as Binary. An update must keep the name's type. The function writes to keys in HKEY_CURRENT_USER in any session (version 1.2.0 and later), and to keys in the other hives only in an elevated (Administrator) session. It returns True on success and False on failure, typically because the types don't match or, outside HKEY_CURRENT_USER, the session isn't elevated.
         .PARAMETER Key
         Specifies the registry key, in the short (HKLM:\...) or long (HKEY_LOCAL_MACHINE\...) format.
         .PARAMETER Name
@@ -1350,10 +1363,10 @@ Function Write-OZORegistryKeyNameValue {
         Specifies a registry type: Binary, Dword, ExpandString, MultString (or MultiString), Qword or String. In this version the parameter is accepted but ignored, and the type always comes from the .NET type of Value.
         .EXAMPLE
         Write-OZORegistryKeyNameValue -Key "HKCU:\Software\OZO-Docs-Example" -Name "Acronym" -Value "OZO"
-        This command, run in an elevated session, writes the String value OZO to the Acronym name, creating the key if it doesn't exist, and returns True.
+        This command writes the String value OZO to the Acronym name, creating the key if it doesn't exist, and returns True.
         .EXAMPLE
         Write-OZORegistryKeyNameValue -Key "HKCU:\Software\OZO-Docs-Example" -Name "Servers" -Value ([String[]]@("one","two"))
-        This command, run in an elevated session, writes a MultString value with two strings.
+        This command writes a MultString value with two strings.
         .INPUTS
         None. You can't pipe objects to this function.
         .OUTPUTS
@@ -1361,7 +1374,7 @@ Function Write-OZORegistryKeyNameValue {
         .LINK
         https://github.com/onezeroone-dev/OZORegistry-PowerShell-Module/blob/main/Documentation/Write-OZORegistryKeyNameValue.md
         .NOTES
-        Requires Administrator privileges. Messages are written to the One Zero One event log provider when it is available; otherwise, they are written to the Microsoft-Windows-PowerShell provider with event ID 4100.
+        Requires Administrator privileges for keys outside HKEY_CURRENT_USER. Messages are written to the One Zero One event log provider when it is available; otherwise, they are written to the Microsoft-Windows-PowerShell provider with event ID 4100.
     #>
 
     # Parameters

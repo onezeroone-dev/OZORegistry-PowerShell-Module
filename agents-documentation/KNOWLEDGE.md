@@ -10,7 +10,7 @@ OZORegistry.
 
 ## Environment and commands
 
-- **Tests:** Pester 5.5+ suite in `Tests/` (285 tests, 2026-12-21). From the
+- **Tests:** Pester 5.5+ suite in `Tests/` (301 tests, 2026-12-21). From the
   repo root, in a session that is **not** elevated (the runner refuses an
   elevated one), run both:
 
@@ -20,16 +20,18 @@ OZORegistry.
   ```
 
   Exit 0 only when the whole run passed; otherwise the failed test,
-  container and block count (at least 1). **Verified** 2026-12-21: 285
+  container and block count (at least 1). **Verified** 2026-12-21: 301
   passed, exit 0, in pwsh 7.6.11 and Windows PowerShell 5.1.26100 (Pester
-  6.2.0; Pshelly, D10 declined-key fix plus the three tests from Contesta's
-  second audit, on top of 5fc0308, uncommitted). Contesta audited the 1.2.0
-  build twice (Green and sound); the tests for her surviving mutants W1, H1
-  and A5/A6 are in and kill them in both editions.
+  6.2.0; Pshelly, on top of cb6c392: the deleted-key fix at psm1:847, its
+  tests, the N1 pin, the LICENSE check, and the opt-in "/" refusal (L2) with
+  the I1 pin; uncommitted). Contesta audited the
+  1.2.0 build three times (Green and sound); the tests for her surviving
+  mutants W1, H1 and A5/A6 are in and kill them in both editions.
 - **Static checks:** `Invoke-ScriptAnalyzer -Path . -Recurse -Settings
   .\PSScriptAnalyzerSettings.psd1` (Error and Warning). **Verified**
-  2026-12-08, PSScriptAnalyzer 1.25.0: no findings. One Information finding
-  (PSUseOutputTypeCorrectly) remains. The analyser barely reads class method
+  2026-12-21, PSScriptAnalyzer 1.25.0: no findings at any severity (the
+  Information finding PSUseOutputTypeCorrectly seen 2026-12-08 is gone;
+  Contesta). The analyser barely reads class method
   bodies, where most of this module's logic lives.
 - **Dependencies:** `RequiredModules` = OZO 1.6.0 (for
   `Get-OZOUserInteractive`, `Test-OZOLocalAdministrator`) and OZOLogger
@@ -158,13 +160,25 @@ Unit tests must never touch the real registry outside Pester's
   (True). Skipped changes stay pending (the read state isn't refreshed),
   so later calls keep returning False; applied changes refresh
   `readValues`/`readNames` from the live key (tests T1, T2 and the
-  cross-mode tests pin this).
+  cross-mode tests pin this). `keyExists` is never set False by a failed or
+  declined opt-in run (psm1:847 only promotes it to True, for a key the run
+  created), so a key deleted after the read stays refused on every later
+  call; a successful run rereads it, and that counts as getting the key
+  again (N1, the human 2026-12-21): after a removal from a deleted key
+  succeeds (True, `keyExists` False), a later add creates the key.
+  **Verified** by tests (fails on cb6c392 plus the docs work: 2 tests).
 - **`-WhatIf`:** a private wrapper called from a class method resolves
   `$WhatIfPreference` exactly as a compiled cmdlet there does: probed in 8
   caller shapes on 7.6.11 and 5.1.26100 (caller's local scope, function or
   other-module function with `-WhatIf`, `using module` instance: neither
   sees it; global, module script scope, a script block run in the module:
-  both see it). In tests, mutant C (wrappers ignoring `ShouldProcess`) fails
+  both see it). **`-Confirm` behaves the same:** a `-Confirm` on the
+  caller's advanced function, advanced script or other-module function, or
+  `$ConfirmPreference = 'Low'` in a local child scope, doesn't reach
+  `ProcessChanges()` (it writes, True, no prompt); a global
+  `$ConfirmPreference = 'Low'` does prompt. **Verified** 2026-12-21 on 7 and
+  5.1, both paths, no-host runspace, scratch HKCU key (Contesta). In such a
+  probe, a preference set by `AddScript` is global, not local. In tests, mutant C (wrappers ignoring `ShouldProcess`) fails
   all three opt-in `-WhatIf` tests. Since D10, `Set-`/`Remove-OZORegistryKeyHandleValue`
   return True when they wrote and False when `ShouldProcess` declined
   (`-WhatIf`, or a No at a `-Confirm` prompt); `ApplyPendingChange` returns
@@ -202,6 +216,26 @@ Unit tests must never touch the real registry outside Pester's
   import the module there: in 5.1 that rebinds the module's classes and
   hides the mocks from every later test (19 Write-OZORegistryKeyNameValue
   failures seen). **Verified** 2026-12-21 on 7 and 5.1.
+- **A "/" in the key path (PaulBlart L2, the human 2026-12-21):** the
+  opt-in path refuses it before anything else touches the registry
+  (`ProcessPendingChanges`, the `ElseIf` after the invalid-path check):
+  Error "The key path <path> contains a "/" character, which isn't a key
+  separator when PendingChangesOnly is True; no changes were written. Use
+  "\" between key names.", False, no handle opened or created, staged
+  changes kept. Why: .NET (`OpenSubKey`, `CreateSubKey`) and provider reads
+  (`Get-Item`/`Test-Path -LiteralPath`) take "/" literally as part of a key
+  name, but `New-Item` treats it as a separator (`X/Y` creates `X\Y`; fails
+  if `X` is missing). Reads at Get time are unchanged: they already take
+  "/" literally, so they don't disagree with .NET. The default path is
+  unchanged (it reads `X/Y` literally but `New-Item` writes `X\Y`: a
+  1.3.0 question). **Verified** by probes on scratch HKCU keys in 7.6.11
+  and 5.1.26100, and by 6 tests that fail on the code without the check.
+- **`HKEY_CURRENT_USER\..\HKEY_LOCAL_MACHINE\x` (PaulBlart I1):** treated as
+  HKCU (no elevation asked); the opt-in path's .NET location is hive
+  CurrentUser; `New-Item` doesn't resolve `..` across hives (it fails, "The
+  registry key at the specified path does not exist.", probed with an
+  HKCU-to-HKCU `..` path) and reads don't either. Pinned by a mocked test
+  (no real write) on both paths. **Verified** (probe) / pinned (test).
 - **Errors:** the wrappers rethrow the .NET base exception, so logs read
   "Failed to add N to P. <.NET message>", not "Exception calling SetValue".
   A missing parent fails with New-Item's text, "The registry key at the
@@ -324,3 +358,13 @@ guard removed), F3ab (both): all killed in both editions.
 
 Note: `HKCU:\Software\Pester` holds 9 empty leftover keys (probably
 Pester's TestRegistry roots from killed runs); harmless. **Hypothesis**.
+
+## Security review of 1.2.0 (PaulBlart, 2026-12-21)
+
+No critical or high. Fixed for 1.2.0: M1 (docs: a caller's `-WhatIf`/`-Confirm` doesn't reach `ProcessChanges()`; see "PendingChangesOnly", `-WhatIf` bullet), L1 (docs: the elevation check is a convenience, not a security boundary), L2 (code: opt-in refuses "/"). Info, no change:
+- **I1:** `..` in a key path doesn't climb out of a hive (probed both editions). **Verified.**
+- **I2:** the conflict check is a check, not a lock (read-to-write window; no gain for an attacker who could overwrite anyway).
+- **I3:** `CreateSubKey` opens a key another process created in the window; the real precondition is a weak parent ACL.
+- **I4:** registry symbolic links: not probed; from memory, Windows blocks user-hive links into machine hives. **Hypothesis.**
+- **I5:** the opt-in path never logs a value (**Verified**); the default path's `New-ItemProperty` conversion error echoes the value, unreachable today, reachable once `-Type` is honoured (1.3.0: log a fixed message).
+- **I6:** `HKEY_USERS\<SID>` and `HKCR:` still need elevation; an elevated session as another account writes to that account's HKCU, as in 1.1.0.

@@ -21,7 +21,7 @@ OZORegistry is a PowerShell module for reading and writing the Windows registry.
 
 - Windows, with Windows PowerShell 5.1 or PowerShell 7. The unit tests are run in both.
 - The [OZO](https://www.powershellgallery.com/packages/OZO) module, version 1.6.0 or later, and the [OZOLogger](https://www.powershellgallery.com/packages/OZOLogger) module, version 1.0.2 or later. `Install-Module` installs them with OZORegistry.
-- Administrator privileges to write to the registry, even in `HKEY_CURRENT_USER`. Reading doesn't need them, unless the key's permissions do.
+- Administrator privileges to write to any hive except `HKEY_CURRENT_USER`. Since version 1.2.0, writing to `HKEY_CURRENT_USER` doesn't need them. Reading doesn't need them, unless the key's permissions do.
 
 ## Installation
 
@@ -48,7 +48,7 @@ C:\Program Files
 String
 ```
 
-Write a value, in an elevated session. The function creates the key if it doesn't exist, and returns True on success:
+Write a value. The function creates the key if it doesn't exist, and returns True on success. A key in `HKEY_CURRENT_USER`, as here, needs no elevation (version 1.2.0 and later):
 
 ```powershell
 Write-OZORegistryKeyNameValue -Key "HKCU:\Software\OZO-Docs-Example" -Name "Acronym" -Value "OZO"
@@ -62,19 +62,46 @@ To remove the example key afterwards, run `Remove-Item -LiteralPath "HKCU:\Softw
 
 ## Before you write to the registry
 
-- **Writing requires Administrator privileges**, even for keys in `HKEY_CURRENT_USER`. In a session that isn't elevated, the write functions and methods write nothing and return False.
+- **Writing outside `HKEY_CURRENT_USER` requires Administrator privileges.** For a key in any other hive, in a session that isn't elevated, the write functions and methods write nothing, log an error and return False. Since version 1.2.0, any session can write to `HKEY_CURRENT_USER` (version 1.1.0 and earlier required elevation there too). This check is a convenience, not a security boundary: the permissions on each key decide what a session can actually write, in any hive.
 - **`ProcessChanges()` makes the key match the object.** An [OZORegistryKey](Documentation/OZORegistryKey.md) object from `Get-OZORegistryKey` holds a list of the key's named values. Its `ProcessChanges()` method writes that list to the key: it adds new names, then updates changed values, then removes the named values that you removed from the list. If any add or update fails, it removes nothing. `Write-OZORegistryKeyNameValue` changes only the name you give it.
-- **Changes made by others in the meantime are overwritten.** `ProcessChanges()` writes the list over the key as it is when you call it. If another process changed a value after the object read the key, the old value is put back; if it removed a value, or the whole key, they are re-created; and `ProcessChanges()` still returns True. Values that another process added are kept, because only values that were in the key when the object read it can be removed. This is still the default, so existing scripts keep working. To protect other processes' changes, use `Get-OZORegistryKey -PendingChangesOnly` (version 1.2.0 and later), which writes only the changes you made through the object and leaves every other value alone; if another process also changed a name you changed, it skips that change, logs a warning and returns False. Otherwise, call `ProcessChanges()` soon after you get the object.
+- **Changes made by others in the meantime are overwritten.** `ProcessChanges()` writes the list over the key as it is when you call it. If another process changed a value after the object read the key, the old value is put back; if it removed a value, or the whole key, they are re-created; and `ProcessChanges()` still returns True. Values that another process added are kept, because only values that were in the key when the object read it can be removed. This is still the default, so existing scripts keep working. To protect other processes' changes, use `Get-OZORegistryKey -PendingChangesOnly` (version 1.2.0 and later), which writes only the changes you made through the object and leaves every other value alone; if another process also changed a name you changed, it skips that change, logs a warning and returns False (see [Writing only your own changes](#writing-only-your-own-changes)). Otherwise, call `ProcessChanges()` soon after you get the object.
 - **The `(default)` value is outside the module.** No function or method reads, changes or removes a key's `(default)` value. One exception is a known issue: a value whose name is the literal text `(default)` is read like any other, but writing or removing a value with that name acts on the key's unnamed default value instead. With `-PendingChangesOnly`, it acts on the value with that name.
 - **The type comes from the value.** The `-Type` parameter of `Write-OZORegistryKeyNameValue` is accepted but ignored in this version; cast the value to the type you want, as [Types in the registry and PowerShell](#types-in-the-registry-and-powershell) shows.
 - **`-Display` shows values on the console.** The table of names that `Get-OZORegistryKey -Display` shows includes every value, and a transcript (`Start-Transcript`) records it. Don't use `-Display` for keys that hold secrets.
 
+### Writing only your own changes
+
+With `Get-OZORegistryKey -PendingChangesOnly` (version 1.2.0 and later), `ProcessChanges()` writes only the names you added, updated or removed through the object, and checks each one first against the key as the object read it:
+
+- **A conflict is skipped.** If another process changed the name (its value or its kind), added it or removed it after the object read the key, `ProcessChanges()` skips that change, logs a warning and returns False. The kind counts: a String `"5"` where the object read a Dword `5` is a conflict. This is a check, not a lock: a change another process makes in the brief moment between the check and the write is still overwritten.
+- **A deleted key is not re-created.** If another process deleted the key after the object last read it (when you got the object, or at the end of a successful `ProcessChanges()`), nothing is added or updated, and the warning says that the key was deleted.
+- **A change already made counts as done.** If the key already holds exactly what you staged, value and kind, nothing is written for it.
+- **After a False, get the key again.** A skipped change stays staged against the old read, so calling `ProcessChanges()` again on the same object doesn't resolve it. Get the key again, which reads what the other process wrote, and stage your change again only if it should replace theirs.
+- **`-WhatIf` and `-Confirm` keep your changes staged.** Under `-WhatIf` (for example, after `$WhatIfPreference = $true` at the prompt), or after a No at a `-Confirm` prompt, nothing is written for the declined changes, they stay staged and `ProcessChanges()` returns True, so a later call writes them. A No to creating a key that doesn't exist yet also skips that key's values, without asking about each one. Without `-PendingChangesOnly`, `ProcessChanges()` works as in version 1.1.0.
+- **A `-WhatIf` on your own function doesn't reach `ProcessChanges()`.** `ProcessChanges()` honours `-WhatIf` as the registry cmdlets do, and like them it sees only a `$WhatIfPreference` set in the global scope (for example, at the prompt) or in the module's own scope. A `-WhatIf` or `-Confirm` passed to your own function or script doesn't reach it, with or without `-PendingChangesOnly`. If your function supports `-WhatIf`, check `$PSCmdlet.ShouldProcess()` yourself before calling `ProcessChanges()`.
+- **Use `\` between key names.** A key path that contains `/` is refused: `ProcessChanges()` logs an error, writes nothing (it doesn't create or open the key), keeps your staged changes and returns False. `Get-OZORegistryKey` still reads such a path, taking `/` as part of a key name, and without `-PendingChangesOnly`, `ProcessChanges()` is unchanged.
+
+For example, this script writes a new `Version` value and, if another process got there first, starts again from what that process wrote:
+
+```powershell
+$ozoRegistryKey = Get-OZORegistryKey -Key "HKCU:\Software\OZO-Docs-Example" -PendingChangesOnly
+$null = $ozoRegistryKey.UpdateKeyName("Version", "4.0.0")
+If ($ozoRegistryKey.ProcessChanges() -eq $false) {
+    # Another process changed Version or deleted the key; read the key again and stage the change again
+    $ozoRegistryKey = Get-OZORegistryKey -Key "HKCU:\Software\OZO-Docs-Example" -PendingChangesOnly
+    If ($ozoRegistryKey.UpdateKeyName("Version", "4.0.0") -eq $true) { $ozoRegistryKey.ProcessChanges() }
+}
+```
+
+`UpdateKeyName()` returns False, and stages nothing, if the other process changed the value to another type. If the other process deleted the key, the second object adds `Version` to a new key.
+
 ### Where your changes go
 
-Because writing needs an elevated session, some paths don't lead where you might expect:
+Some paths don't lead where you might expect, especially in an elevated session:
 
-- **`HKEY_CURRENT_USER` is the elevated account's hive.** In a session elevated as another account, `HKCU:\` is that account's hive, not the signed-in user's. In a script that runs as SYSTEM, it is `HKEY_USERS\S-1-5-18` (also shown as `HKEY_USERS\.DEFAULT`).
-- **`HKEY_CLASSES_ROOT` usually writes machine-wide.** `HKCR:\` is a merged view of `HKEY_LOCAL_MACHINE\Software\Classes` and `HKEY_CURRENT_USER\Software\Classes`, and new keys written in an elevated session usually go to `HKEY_LOCAL_MACHINE\Software\Classes`, which affects every user. To choose, write to one of those two paths directly.
+- **`HKEY_CURRENT_USER` is the hive of the account the session runs as.** In a session elevated as another account, `HKCU:\` is that account's hive, not the signed-in user's. In a script that runs as SYSTEM, it is `HKEY_USERS\S-1-5-18` (also shown as `HKEY_USERS\.DEFAULT`). To write to the signed-in user's hive, run in that user's own session, which needs no elevation since version 1.2.0.
+- **Only `HKEY_CURRENT_USER` is exempt from elevation.** Writing to your own hive by another path, such as `HKEY_USERS\<your SID>`, still needs an elevated session.
+- **`HKEY_CLASSES_ROOT` usually writes machine-wide.** `HKCR:\` is a merged view of `HKEY_LOCAL_MACHINE\Software\Classes` and `HKEY_CURRENT_USER\Software\Classes`, and new keys written in an elevated session usually go to `HKEY_LOCAL_MACHINE\Software\Classes`, which affects every user. To choose, write to one of those two paths directly; writing through `HKCR:\` always needs an elevated session.
 - **32-bit PowerShell sees the 32-bit registry.** On 64-bit Windows, 32-bit PowerShell is redirected from `HKEY_LOCAL_MACHINE\SOFTWARE` to `HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node`. Use 64-bit PowerShell to read and write the 64-bit keys.
 
 ## The registry
@@ -164,11 +191,11 @@ See [CHANGELOG.md](CHANGELOG.md).
 
 Copyright (C) 2025-2026 Andy Lievertz.
 
-This module is free software, released under the [GNU General Public License, version 2 only (GPL-2.0-only)](LICENSE). It comes with no warranty, to the extent permitted by law; see sections 11 and 12 of the licence.
+This module is free software, released under the [GNU General Public License, version 3 only (GPL-3.0-only)](LICENSE). It comes with no warranty, to the extent permitted by law; see sections 15 and 16 of the licence. Version 1.2.0 is the first release under version 3; versions 1.1.0 and earlier were released under version 2 of the licence, and keep the licence they shipped with.
 
 ## Trademarks
 
-Microsoft, Windows and PowerShell are trademarks of the Microsoft group of companies. Claude and Claude Code are trademarks of Anthropic. This project isn't affiliated with, sponsored by or endorsed by either organisation; their names are used only to identify the software that the module works with or was built with.
+Microsoft, PowerShell and Windows are trademarks of the Microsoft group of companies. Anthropic, Claude and Claude Code are trademarks of Anthropic PBC. This project isn't affiliated with, sponsored by or endorsed by either organisation; their names are used only to identify the software that the module works with or was built with.
 
 ## Security
 
@@ -178,4 +205,4 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 
 Special thanks to my employer, [Sonic Healthcare USA](https://sonichealthcareusa.com), who supports the growth of my PowerShell skillset and enables me to contribute portions of my work product to the PowerShell community.
 
-The maintainer wrote versions 1.0.0 and 1.0.1 of this module. Version 1.1.0 and later were developed with Claude (Anthropic) through Claude Code. The maintainer directed and reviewed that work and remains responsible for the whole module.
+The maintainer wrote versions 1.0.0 and 1.0.1 of this module. Version 1.1.0 and later were developed with Claude (Anthropic) through Claude Code. The maintainer directed that work and remains responsible for the whole module.

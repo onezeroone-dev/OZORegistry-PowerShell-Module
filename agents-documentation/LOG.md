@@ -2,6 +2,22 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-21 (consultant session: 1.2.0 docs, reviews, review fixes; ready to release)
+
+- Agents: consultant, Commela (twice), Pshelly (three jobs), Contesta (two runs), PaulBlart, Lawra.
+- Commela: 1.2.0 docs and the GPL-3.0-only switch (LICENSE from the Internet Archive capture, hash-checked; gnu.org timed out); found the deleted-key re-creation bug (entry below). Later the review-fix docs (M1, L1, I2, L2, Trademarks).
+- PaulBlart: no critical or high (KNOWLEDGE.md, "Security review of 1.2.0"). Lawra: licence switch clean. The human: N1 keep, L2 refuse on opt-in, `LicenseUri` on main (D11).
+- Contesta's final run: Green and sound, 301 tests, both editions, PSSA no findings; "/" mutants L2a (block removed), L2b (`\` instead of `/`), L2c (adds only), L2d (`keyExists` False only), L2e (logs but returns True) all killed in 7 and 5.1. `-Confirm` on a caller's function doesn't reach `ProcessChanges()`: Verified.
+
+## 2026-12-21 (Pshelly: deleted-key re-creation fix; Contesta re-audit; N1 pinned)
+
+- Agents: Pshelly (twice), Contesta. Bug: on the opt-in path, after the "deleted" False, the failure branch reread `keyExists` as False, so a second `ProcessChanges()` re-created the key and wrote the adds (M1). Fix, psm1:842: `If ($this.ReadKey() -eq $true) { $this.keyExists = $true }` (never True to False there). Default path untouched.
+- Four tests (`OZORegistryKey.Tests.ps1`, context "PendingChangesOnly: other processes' changes (M1)"): second call after the deleted False refuses again; an add after a skipped update to a deleted key refuses; a key the object created and another process then deleted is refused; a key created by another process after a `-WhatIf`-declined creation is written into. On the unfixed code (pwsh 7): 287 passed, 2 failed (the first two). Mutant `$null = $this.ReadKey()` at :842: 2 failed (the third, and the existing -Confirm Yes-key test).
+- Contesta's re-audit: Green and sound, 289/289 in both editions; K1-K4 (mutants of psm1:842) all killed in pwsh 7 and 5.1 (these K1-K4 aren't the earlier K2/K3 kind mutants): K1 `$this.keyExists = $this.ReadKey()` (the old line) exit 2, by the two D9 "called again" / "added after an update skipped" tests; K2 `$null = $this.ReadKey()` exit 2, by "self-created key ... partly failed run" and the `-Confirm` "Yes to creating the key" test; K3 `$null = $this.ReadKey(); $this.keyExists = $true` exit 3, by the `-WhatIf`-declined test and two D10 tests; K4 `...; $this.keyExists = $false` exit 6, by three new and three D10 tests. The old line fails in 5.1 too.
+- N1 (the human: keep, pin, reword): a removal from a deleted key succeeds (True), the run rereads (`keyExists` False), and a later add creates the key; pinned by a test. Docs and help now say the object "last read" the key "when you got it, or at the end of a successful `ProcessChanges()`" (README, OZORegistryKey.md, Get-OZORegistryKey.md, psm1 help, CHANGELOG). `Module.Tests.ps1`: LICENSE line 2 is "Version 3, 29 June 2007" and its SHA-256 with LF endings is gnu.org's (fails on the GPL-2.0 LICENSE); the psm1 notice names sections 15 and 16 and the GPL-3.0 URL.
+- 292 tests, exit 0, in pwsh 7.6.11 and 5.1.26100; PSScriptAnalyzer 1.25.0: 0 findings. Uncommitted.
+- Later (Pshelly, PaulBlart L2, the human's decision): the opt-in path refuses a key path containing "/" (Error at psm1:762, False, no handle, staged changes kept; default path and Get-time reads unchanged; psm1:842 is now :847). 9 tests in context "PendingChangesOnly: a / in the key path (PaulBlart L2)": 6 fail on the code without the check in both editions (exit 6), plus a default-path pin and the I1 `HKEY_CURRENT_USER\..\HKEY_LOCAL_MACHINE\x` pin (mocked writes). 301 tests, exit 0, in pwsh 7.6.11 and 5.1.26100; PSScriptAnalyzer 1.25.0: 0 findings. Uncommitted.
+
 ## 2026-12-21 (consultant session: -Confirm fix, audit, missing tests)
 
 - Agents: consultant, Pshelly (twice), Contesta.

@@ -227,3 +227,11 @@ Not a decision; D2 stays open for the human.
   creating a missing key then Yes to a value calls `SetValue` on a null
   handle ("Failed to add", False, nothing written); skip the value writes
   when key creation was declined, with a test.
+
+## D11: 1.2.0 review fixes and the human's answers (2026-12-21)
+
+- **Deleted key stays refused (bug fix, Commela found it):** after the opt-in "deleted" False, a failed or declined run no longer sets `keyExists` False (`psm1:847`); only a successful run rereads it. Before, a second `ProcessChanges()` re-created the key. Not a decision so much as a fix of D9's promise.
+- **N1, keep, pin, reword (the human):** after a removal-only run on a key another process deleted succeeds (it rereads the key), a later add creates the key. Alternatives: refuse in 1.2.0, or in 1.3.0. Why: the successful run is equivalent to getting the key again. Docs now say "since the object last read the key".
+- **L2, refuse "/" on the opt-in path (the human, PaulBlart's finding):** Error, False, nothing written; reads and the default path unchanged. Alternatives: treat "/" as "\" (reads would disagree), or defer. Revisit in 1.3.0 for the default path.
+- **`LicenseUri` stays on `blob/main/LICENSE` (the human):** Lawra offered pinning it to the release tag so old Gallery pages keep showing GPL-2. Why: low exposure (each package ships its own LICENSE; README explains the history) and a cross-repo convention.
+- **Revisit:** 1.3.0 (default-path "/", caller `-WhatIf` reaching `ProcessChanges()`).

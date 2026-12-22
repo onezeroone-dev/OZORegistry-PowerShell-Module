@@ -44,11 +44,30 @@ Describe "Module files" {
     It "sets strict mode in the .psm1" {
         (Get-Content -LiteralPath $OZOTestPsm1Path -Raw) | Should -Match '(?m)^Set-StrictMode -Version Latest\r?$'
     }
-    It "carries the GPL-2.0-only notice and SPDX identifier at the top of the .psm1" {
+    It "carries the GPL-3.0-only notice and SPDX identifier at the top of the .psm1" {
         $Head = @(Get-Content -LiteralPath $OZOTestPsm1Path -TotalCount 6)
         $Head[0] | Should -Match '^# Copyright \(C\) 2025-\d{4} Andy Lievertz$'
-        ($Head -join "`n") | Should -Match 'version 2 only \(GPL-2\.0-only\)'
-        $Head[5] | Should -BeExactly '# SPDX-License-Identifier: GPL-2.0-only'
+        ($Head -join "`n") | Should -Match 'version 3 only \(GPL-3\.0-only\)'
+        $Head[5] | Should -BeExactly '# SPDX-License-Identifier: GPL-3.0-only'
+    }
+    It "points the .psm1 notice to sections 15 and 16 of the GPL-3.0 and its URL" {
+        $Head = @(Get-Content -LiteralPath $OZOTestPsm1Path -TotalCount 6)
+        $Head[3] | Should -Match 'sections 15 and 16 of the licence'
+        $Head[4] | Should -BeExactly '# https://www.gnu.org/licenses/gpl-3.0.html'
+    }
+    It "has the GPL-3.0 text, unchanged from gnu.org, as the repository LICENSE" {
+        # Compare with LF line endings: the gnu.org text (and the Git blob) is LF, the working tree CRLF
+        $RootLicense = Join-Path -Path $script:RepoRoot -ChildPath "LICENSE"
+        $Text = [System.IO.File]::ReadAllText($RootLicense).Replace("`r`n", "`n")
+        ($Text -split "`n")[1] | Should -Match '^\s+Version 3, 29 June 2007$'
+        $Sha256 = [System.Security.Cryptography.SHA256]::Create()
+        Try {
+            $Hash = -join ($Sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text)) | ForEach-Object { $_.ToString("x2") })
+        } Finally {
+            $Sha256.Dispose()
+        }
+        # SHA-256 of https://www.gnu.org/licenses/gpl-3.0.txt (OZO-OneZeroOne-Release agents-documentation/SOURCES.md)
+        $Hash | Should -BeExactly "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
     }
     It "ships a copy of the repository LICENSE in the module folder" {
         $ModuleLicense = Join-Path -Path (Split-Path -Path $OZOTestPsd1Path -Parent) -ChildPath "LICENSE"
@@ -72,9 +91,9 @@ Describe "Module manifest" {
         $script:Manifest.CompatiblePSEditions | Should -Contain "Desktop"
         $script:Manifest.CompatiblePSEditions | Should -Contain "Core"
     }
-    It "states the copyright holder and GPL-2.0-only" {
+    It "states the copyright holder and GPL-3.0-only" {
         $script:Manifest.Copyright | Should -Match '^Copyright \(C\) 2025-\d{4} Andy Lievertz\.'
-        $script:Manifest.Copyright | Should -Match 'GPL-2\.0-only'
+        $script:Manifest.Copyright | Should -Match 'GPL-3\.0-only'
     }
     It "still requires <Name> <Version> or later" -ForEach @(
         @{ Name = "OZO"; Version = "1.6.0" }

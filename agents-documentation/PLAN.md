@@ -32,8 +32,10 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` pending · `[-]` dropped
   answers (D9, D10) and her missing tests built by Pshelly the same day: 277
   tests green in 7 and 5.1. The `-Confirm` declined-key fix (D10) and
   Contesta's rerun 2026-12-21: Green and sound; her three missing tests
-  added the same day (285 tests, both editions). Next: Commela, PaulBlart,
-  Lawra, merge-release.
+  added the same day (285 tests, both editions). Commela's docs and the
+  GPL-3.0-only switch, PaulBlart's and Lawra's reviews, and the review fixes
+  (D11) 2026-12-21: Contesta's final run Green and sound, 301 tests, both
+  editions. Next: merge-release and the Gallery publish.
 - [ ] **M7: 1.3.0 behaviour fixes** (D9): honour `-Type` when passed (D2),
   "Name not found in Key" from `ReturnKeyNameType`, Information log for a
   key that doesn't exist yet, `SupportsShouldProcess` on
